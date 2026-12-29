@@ -1,0 +1,9 @@
+*.asi
+*.obj
+*.exe
+*.lib
+*.exp
+*.log
+test/WeaponCompare.ini
+*.dll
+release/

@@ -119,6 +119,7 @@ static bool shown_words(u32 label, char* out, u32 size) {  // in the tick only: 
     } __except (EXCEPTION_EXECUTE_HANDLER) { fault = true; }
     g_text.unlock(g_text.texts); if (fault) { g_text.words = 0; say("names: error in the function of the game, the original ones from now on"); } return ok;
 }
+#include "shelves.h"
 struct Info { bool weapon; u32 group; Ratings stock; std::string name; int tries; u32 label; };
 static std::map<u32, Info> g_info;
 static std::string name_of(u32 item, u32* its) {
@@ -194,7 +195,7 @@ static void read_carried() {
         else if (const Variant* k = variant_of(variant)) if (k->weapon == w.item) memcpy(c.twice, k->adds, sizeof c.twice);
         v.push_back(c);
     }
-    auto rank = [](const Carried& c) { return (c.wheel ? 0 : 3) + (c.slot == SLOT_WEAPONS ? 0 : c.slot == SLOT_ASIDE ? 2 : 1); };  // of the same type: those on the character first
+    auto rank = [](const Carried& c) { return (c.wheel ? 0 : 3) + (c.slot == SLOT_WEAPONS ? 0 : c.slot == SLOT_ASIDE ? 2 : 1); };  // those on the character first
     std::stable_sort(v.begin(), v.end(), [&](const Carried& a, const Carried& b) { return rank(a) < rank(b); });
     static std::string last = "?"; std::string now = missing ? missing : ""; char b[200];
     for (auto& c : v) { snprintf(b, sizeof b, "%08X %08X%d \"%s\" %d %d %d %d", c.weapon, c.slot, c.wheel, g_info[c.weapon].name.c_str(), c.worn.v[0], c.worn.v[1], c.worn.v[2], c.worn.v[3]); now += b; now += c.parts + "\n"; }
@@ -247,18 +248,22 @@ static const Carried* own_of(const Card& c) {
 }
 static u32 g_tried = 0;  // the weapon of the player whose parts are being tried: until another weapon, its card is the game's
 static bool left_alone(const Card& c) { return own_of(c) && (preview(c) || g_tried == c.weapon); }
-// The weapons the card can be compared with, without the one on the card: those of its type on the character in the wheel, all those the player owns elsewhere (buying is not only for what is carried). Never those the game puts aside: they have no owner.
-static std::map<u32, std::pair<u64, u64>> g_choice;  // by type: the one chosen with the button, until another weapon is taken in the hand
+// The weapons the card can be compared with, without the one on the card: those of its shelf (or of its type, when the shops do not sell them), otherwise of its type; those on the character in the wheel, all those the player owns elsewhere (buying is not only for what is carried). Never those the game puts aside: they have no owner.
+static std::map<u32, std::pair<u64, u64>> g_choice;  // by shelf or type: the one chosen with the button, until another weapon is taken in the hand
 static std::vector<const Carried*> rivals(const Card& c) {
-    std::vector<const Carried*> r; auto s = g_info.find(c.weapon); if (s == g_info.end()) return r; const Carried* own = own_of(c);
-    for (auto& w : g_carried) if (&w != own && w.slot != SLOT_ASIDE && (w.wheel || !g_wheel) && g_info[w.weapon].group == s->second.group) r.push_back(&w);
+    std::vector<const Carried*> r; auto s = g_info.find(c.weapon); if (s == g_info.end()) return r; const Carried* own = own_of(c); const u32 type = s->second.group, shelf = shelf_of(c.weapon);
+    auto same_type = [&](const Carried* w) { return g_info[w->weapon].group == type; };
+    for (int by_shelf = shelf != 0; by_shelf >= 0 && r.empty(); by_shelf--)
+        for (auto& w : g_carried) if (&w != own && w.slot != SLOT_ASIDE && (w.wheel || !g_wheel) && g_info[w.weapon].weapon && (shelf_of(w.weapon) == shelf && by_shelf || same_type(&w) && !(by_shelf && shelf_of(w.weapon)))) r.push_back(&w);
+    std::stable_partition(r.begin(), r.end(), same_type);  // a pistol is compared with a pistol before the taser
     return r;
 }
 static std::map<u32, std::pair<u64, u64>> g_wheel_choice;  // the same for the wheel, until it is closed: it opens on the weapon in the hand
 static std::map<u32, std::pair<u64, u64>>& choices() { return g_wheel ? g_wheel_choice : g_choice; }
+static u32 kind_of(u32 weapon) { const u32 s = shelf_of(weapon); return s ? s : g_info[weapon].group; }
 // The one chosen; otherwise the one in the hand; otherwise the first. -1: the wheel is on the weapon in the hand, nothing to compare.
 static int chosen(const Card& c, const std::vector<const Carried*>& r) {
-    auto f = choices().find(g_info[c.weapon].group); if (f != choices().end()) for (size_t i = 0; i < r.size(); i++) if (r[i]->guid[0] == f->second.first && r[i]->guid[1] == f->second.second) return (int)i;
+    auto f = choices().find(kind_of(c.weapon)); if (f != choices().end()) for (size_t i = 0; i < r.size(); i++) if (r[i]->guid[0] == f->second.first && r[i]->guid[1] == f->second.second) return (int)i;
     if (g_wheel && c.weapon == g_hand) return -1;
     for (size_t i = 0; i < r.size(); i++) if (r[i]->weapon == g_hand) return (int)i;
     return 0;
@@ -394,6 +399,7 @@ static u64 my_effects(u32 item, u64 out, u32 flags) {
 
 // ---- the two lines and their buttons ----
 #include "prompt.h"
+#include "follow.h"
 static const char* g_from = "";  // who saw the button, for the log
 static void buttons_down(bool out[COMMANDS]) {
     const WORD x = xinput_buttons();
@@ -420,7 +426,7 @@ static void tell_script() {  // when it changes, and five times a second while s
 }
 static void hide_commands() { Line none[COMMANDS]; set_lines(none); tell_script(); }
 static void show_command(bool keyboard) {
-    static bool was = false, sony = false; const bool on = can_switch(); if (on && !was) sony = sony_pad(); was = on; if (!on) { hide_commands(); return; }
+    static bool was = false, sony = false; static ULONGLONG since = 0; const bool on = can_switch(); if (on && !was) { sony = sony_pad(); since = GetTickCount64(); } was = on; if (!on || !place_lines(since)) { hide_commands(); return; }
     Line l[COMMANDS]; if (!g_wheel) l[WAY] = {way_text(g_mode, g_french), true}; Ratings now, ref; InterlockedExchange(&g_in_wheel, g_wheel);
     if (compared(g_card, &now, &ref)) { const auto r = rivals(g_card); const int i = chosen(g_card, r); l[WEAPON] = {against_text(g_info[r[i]->weapon].name, i + 1, (int)r.size(), g_french), r.size() > 1}; }
     InterlockedExchange(&g_pad, keyboard ? KEYBOARD : sony ? PLAYSTATION : XBOX); InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + 500); set_lines(l); tell_script();
@@ -445,9 +451,9 @@ static void check(const Card& c) {  // the game's own numbers against ours: the 
     if (last != b) { last = b; say("%s", b); }
 }
 static void tick() {
-    static bool down[COMMANDS] = {true, true}; static ULONGLONG asked = 0, moving = 0; ULONGLONG now = GetTickCount64(); hook_natives(); if (!g_hooked || !g_armed) { for (int k = 0; k < COMMANDS; k++) { down[k] = true; InterlockedExchange(&g_key_hit[k], 0); } InterlockedExchange(&g_key_hit[COMMANDS], 0); hide_commands(); return; }
+    static bool down[COMMANDS] = {true, true}; static ULONGLONG asked = 0, moving = 0; ULONGLONG now = GetTickCount64(); hook_natives(); if (g_hooked) hook_refresh(); if (!g_hooked || !g_armed) { for (int k = 0; k < COMMANDS; k++) { down[k] = true; InterlockedExchange(&g_key_hit[k], 0); } InterlockedExchange(&g_key_hit[COMMANDS], 0); hide_commands(); return; }
     Card& c = g_card; u64 v[2] = {};
-    if (now - asked >= 5000) { asked = now; if (native(N_LANGUAGE, {}, v)) { const bool fr = (u32)v[0] == joaat("fr") || (u32)v[0] == joaat("fr-fr"); g_french = fr; } }
+    if (now - asked >= 5000) { asked = now; read_shelves(); if (native(N_LANGUAGE, {}, v)) { const bool fr = (u32)v[0] == joaat("fr") || (u32)v[0] == joaat("fr-fr"); g_french = fr; } }
     // Walking, and the screen is gone: the shop is left. The button is the game's again until the next card.
     u64 ped[2] = {}; float speed = 0; if (native(N_PED, {}, ped) && native(N_SPEED, {ped[0], ped[1]}, v)) memcpy(&speed, v, 4);
     if (speed <= 1.0f) moving = 0; else if (!moving) moving = now;
@@ -473,7 +479,7 @@ static void tick() {
         const bool ok = apply(); say("button (%s): mode %d%s", g_from, g_mode + 1, ok ? "" : ", the bars moved: drawn at the next card");
     } else if (hit[WEAPON] && compared(c, &shown, &ref)) {
         const auto r = rivals(c); if (r.size() > 1) {
-            const int i = (chosen(c, r) + 1) % (int)r.size(); choices()[g_info[c.weapon].group] = {r[i]->guid[0], r[i]->guid[1]};
+            const int i = (chosen(c, r) + 1) % (int)r.size(); choices()[kind_of(c.weapon)] = {r[i]->guid[0], r[i]->guid[1]};
             const bool ok = apply(); say("button (%s): compared with %s, %d of %d%s", g_from, g_info[r[i]->weapon].name.c_str(), i + 1, (int)r.size(), ok ? "" : ", the bars moved: drawn at the next card");
         }
     }
@@ -490,13 +496,13 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         HMODULE self; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, g_dir, &self);  // the game can still be in our hook: never unloaded
         snprintf(g_log, sizeof g_log, "%sweapon_compare.log", g_dir); snprintf(g_ini, sizeof g_ini, "%sWeaponCompare.ini", g_dir);
         remove(g_log); const UINT m = GetPrivateProfileIntA("WeaponCompare", "mode", 1, g_ini); g_mode = m >= 1 && m <= MODES ? (Mode)(m - 1) : WITH_PARTS; prompt_settings(g_ini);
-        say("Weapon Compare 0.5.4 loaded, mode %d", g_mode + 1);
+        say("Weapon Compare 0.7.2 loaded, mode %d", g_mode + 1);
     }
     return TRUE;
 }
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!host || !info) return VISE_ERR_INVALID_ARG;
-    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Weapon Compare"), view("0.5.4"), view("JGtm")};
+    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Weapon Compare"), view("0.7.2"), view("JGtm")};
     if (host->abi_major != VISE_ABI_MAJOR || host->abi_minor < 6 || host->size < HOST_NEEDS) { say("off: this VISE is too old (interface %d.%d, 1.6 needed)", host->abi_major, host->abi_minor); return VISE_OK; }
     g_host = host; if (host->register_tick(host->ctx, on_tick, 0, &g_tick) != VISE_OK) { say("off: VISE refused the tick"); g_host = 0; return VISE_OK; }
     if (host->register_hud(host->ctx, on_hud, 0, &g_hud) != VISE_OK) say("the command will not show: VISE refused the drawing");

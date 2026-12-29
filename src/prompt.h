@@ -23,7 +23,8 @@ static volatile LONG g_screen[2] = {1920, 1080};
 static Screen screen_of(float w, float h) { return {w, h, (std::min)(w / 1920, h / 1080)}; }
 static Screen screen() { return screen_of((float)g_screen[0], (float)g_screen[1]); }
 static const float ABOVE_CARD = 540, LINE = 48, LETTERS = 1200;  // middle of the lower line, from the bottom: the button of the pages (R3) ends at 498; between the lines; the height the letters were measured for
-static double line_y(int k, const Screen& s) { return (g_y < 0 ? s.h - ABOVE_CARD * s.unit : s.h * g_y / 1000.0) - (g_in_wheel ? 0 : k) * LINE * s.unit; }
+static volatile LONG g_line_at = 0;  // the same height for the card on screen, in tenths (follow.h); 0: not known
+static double line_y(int k, const Screen& s) { return (g_y < 0 ? s.h - (g_line_at ? g_line_at / 10.0 : ABOVE_CARD) * s.unit : s.h * g_y / 1000.0) - (g_in_wheel ? 0 : k) * LINE * s.unit; }
 
 static const u32 DRAW_NEEDS = offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*);
 static struct { u32 id; std::string what; Picture p; } g_canvas[COMMANDS] = {};  // the picture VISE holds: made again only when it changes
@@ -51,8 +52,8 @@ static void VISE_CALL on_hud(void*, const vise_draw_api_v1* d) {
     const bool theirs = game_pictures(); const LONG pad = g_pad;
     for (int k = 0; k < COMMANDS; k++) {
         if (line[k].text.empty()) continue;
-        // room kept empty: for the picture of the game, or for no button at all, so that both lines end at the same place
-        const LONG thousandths = theirs ? (LONG)g_wide[picture_of(k)] : 1000; const int space = theirs || !line[k].button ? (std::max)(1, (int)lroundf(high * 0.0254f * thousandths / 1000)) : 0;
+        // room kept empty: for the picture of the game, or for no button at all, so that both lines end at the same place. The line of the wheel is alone: no room
+        const LONG thousandths = theirs ? (LONG)g_wide[picture_of(k)] : 1000; const int space = g_in_wheel && !line[k].button ? -1 : theirs || !line[k].button ? (std::max)(1, (int)lroundf(high * 0.0254f * thousandths / 1000)) : 0;
         const std::string key = button_name(k, pad), what = line[k].text + "|" + key + "|" + std::to_string((int)high) + "|" + std::to_string(space);
         auto& c = g_canvas[k]; Picture& p = c.p;
         if (what != c.what) {

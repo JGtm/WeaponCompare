@@ -9,15 +9,15 @@
 
 *[English version](README.md)*
 
-> **Tous les retours sont les bienvenus.** C'est la première version publique. Dire ce qui marche, ce qui est faux ou peu clair, et ce qui manque :
+> **Tous les retours sont les bienvenus.** Dire ce qui marche, ce qui est faux ou peu clair, et ce qui manque :
 > [ouvrir un ticket](https://github.com/JGtm/WeaponCompare/issues). Voir [ce qui aide](#retours).
 
-![Dans la roue des armes, le Girardi ES9 est comparé au Duke 1922 : moins de dégâts et de précision, meilleures maniabilité et portée](docs/wheel.jpg)
+![Dans la roue des armes, le Kalinga .50 du prisonnier est comparé au Duke 1922 : plus de dégâts, meilleures maniabilité et portée, moins de précision](docs/wheel.jpg)
 
 ## Utilisation
 
-Regarder une arme : les quatre notes (dégâts, précision, maniabilité, portée) montrent la différence avec une arme **du même type**. Une ligne au-dessus de
-la fiche dit laquelle : « Face à : Duke 1922 (1/3) ».
+Regarder une arme : les quatre notes (dégâts, précision, maniabilité, portée) montrent la différence avec une arme **du même rayon de l'armurerie**. Une ligne au-dessus de
+la fiche dit laquelle : « Comparé à : Duke 1922 (1/3) ».
 
 | Endroit | Comparée à | Manette | Clavier | Effet |
 |---|---|---|---|---|
@@ -25,9 +25,11 @@ la fiche dit laquelle : « Face à : Duke 1922 (1/3) ».
 | | | RB | Q | Avec ses pièces, d'origine, ou sans comparaison |
 | Roue des armes | Seulement les armes portées | L3 | G | Arme suivante à laquelle comparer |
 
-- Sans choix, la comparaison se fait avec l'arme en main, ou la première du même type.
+- Sans choix, la comparaison se fait avec l'arme en main, ou la première du même rayon.
+- Les rayons sont ceux du jeu : le taser va avec les pistolets, et les fusils d'assaut sont à part des fusils tactiques. Sans autre arme de ce rayon, la
+  comparaison se fait avec une arme du même type, par exemple un fusil d'assaut pour un fusil tactique.
 - Dans la roue, l'arme en main n'est comparée à rien.
-- Aucune autre arme du même type : la fiche du jeu ne change pas.
+- Aucune autre arme du même rayon ni du même type : la fiche du jeu ne change pas.
 - À l'atelier, une pièce essayée garde le vert et le rouge du jeu.
 
 ![À l'armurerie, avec les deux commandes au-dessus de la fiche](docs/shop.jpg)

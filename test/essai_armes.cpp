@@ -21,9 +21,9 @@ template <class T> static T& at(u8* o, int f) { return *(T*)(o + f); }
 template <class T> static u8* array(const std::vector<T>& v) { u8* a = obj(0x28 + v.size() * sizeof(T) + 16); at<u32>(a, 8) = at<u32>(a, 0xC) = (u32)v.size(); at<u32>(a, 0x10) = sizeof(T); if (!v.empty()) memcpy(a + 0x28, v.data(), v.size() * sizeof(T)); return a; }
 
 // ---- items: pistols P1 (sold with part A) and P2 (parts B, C; default part D), rifle R ----
-enum : u32 { P4 = 0xA0F6D6A7, P3 = 0x5875B5DC, P1 = 0xB46F4EFE, P1_PRESET = 0x80C910BE, P2 = 0x5694B416, P2_PRESET = 0xF454B5BA, R1 = 0x1CDD313E, PA = 0x101, PB = 0x102, PC = 0x103, PD = 0x104, OFF_PART = 0x105, AMMO = 0x106, SKIN = 0x0CB1AC53 };  // AMMO: the stock model; SKIN: a variant of P2 in the table
-static std::map<u32, Ratings> g_effects = {{P1, {{42, 50, 84, 40}}}, {PA, {{0, 2, 0, 4}}}, {P2, {{50, 46, 80, 46}}}, {PD, {{5, 2, 0, 0}}}, {PB, {{0, 6, 0, 0}}}, {PC, {{5, 0, -5, 0}}}, {OFF_PART, {{30, 30, 30, 30}}}, {R1, {{70, 60, 40, 80}}}, {P3, {{40, 42, 85, 38}}}, {P4, {{48, 50, 82, 42}}}, {AMMO, {{0, 0, 0, 0}}}, {SKIN, {{0, 0, 0, 0}}}};
-static std::map<u32, std::string> g_names = {{P1, "FF-50"}, {P2, "Duke 1922"}, {R1, "Laird 350"}, {P3, "Klose K17"}, {P4, "Girardi ES9"}};
+enum : u32 { P4 = 0xA0F6D6A7, P3 = 0x5875B5DC, P1 = 0xB46F4EFE, P1_PRESET = 0x80C910BE, P2 = 0x5694B416, P2_PRESET = 0xF454B5BA, R1 = 0x1CDD313E, R2 = 0x201, R3 = 0x202, T1 = 0x203, PA = 0x101, PB = 0x102, PC = 0x103, PD = 0x104, OFF_PART = 0x105, AMMO = 0x106, SKIN = 0x0CB1AC53 };  // AMMO: the stock model; SKIN: a variant of P2 in the table
+static std::map<u32, Ratings> g_effects = {{P1, {{42, 50, 84, 40}}}, {PA, {{0, 2, 0, 4}}}, {P2, {{50, 46, 80, 46}}}, {PD, {{5, 2, 0, 0}}}, {PB, {{0, 6, 0, 0}}}, {PC, {{5, 0, -5, 0}}}, {OFF_PART, {{30, 30, 30, 30}}}, {R1, {{70, 60, 40, 80}}}, {P3, {{40, 42, 85, 38}}}, {P4, {{48, 50, 82, 42}}}, {AMMO, {{0, 0, 0, 0}}}, {SKIN, {{0, 0, 0, 0}}}, {R2, {{48, 78, 56, 70}}}, {R3, {{50, 60, 58, 62}}}, {T1, {{10, 40, 90, 20}}}};
+static std::map<u32, std::string> g_names = {{P1, "FF-50"}, {P2, "Duke 1922"}, {R1, "Laird 350"}, {P3, "Klose K17"}, {P4, "Girardi ES9"}, {R2, "Mediator"}, {R3, "Duke 556"}, {T1, "Taser X26"}};
 // The game's texts: "does this label exist" as in the game, with its lock and the function that finds the words. Words set by another mod: g_shown.
 static std::map<u32, std::string> g_shown; static int g_locked = 0, g_unlocked_reads = 0; static bool g_reads_fail = false;
 static void text_lock(void* t) { if (*(u32*)t != 0x7E475) g_unlocked_reads++; g_locked++; } static void text_unlock(void*) { g_locked--; }
@@ -32,10 +32,22 @@ static const char* text_words(u64* table, u32 label, bool) {
     auto s = g_shown.find(label); if (s != g_shown.end()) return s->second.c_str(); auto f = g_names.find(label); return f == g_names.end() ? 0 : f->second.c_str();
 }
 static u8* g_code = 0;
+// The shelves of the shops, as the game keeps them: a list, its shelves, their items. Pistols and the taser together; R1 and R3 on one shelf, R2 on another; P4 is sold nowhere.
+static u64 kept(const std::vector<u64>& v) { u64* p = new u64[v.size()]; memcpy(p, v.data(), v.size() * 8); return (u64)p; }
+static u64 shelf(u32 id, const std::vector<u32>& items, const std::vector<u64>& shelves = {}) {
+    u32* own = new u32[items.size() * 6 + 1](); for (size_t i = 0; i < items.size(); i++) own[i * 6] = items[i];
+    return kept({id, 0, 0, kept(shelves), shelves.size() | 0xBEEF0000, (u64)own, items.size() | 0xBEEF0000});  // the size kept in the next two bytes is not the count
+}
+static u64 g_lists[4] = {}; static void game_shelves(bool known) {
+    static const u8 F[] = {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x75, 0x1F}; u8* f = g_code + 0x3E9BF10 - 0x1CD5270; memcpy(f, F, sizeof F); if (!known) f[0] = 0xE9;
+    u8* at = g_code + 0x300; *(int*)(f + 14) = (int)(at - f) - 18; *(u64*)at = (u64)g_lists;
+    const u64 all = shelf(0x11A918CA, {}, {shelf(0xF9E83DE3, {P1, P2, P3, T1}), shelf(0x5E35092A, {R1, R3}), shelf(0xE87F1D88, {R2})});
+    g_lists[2] = kept({5, kept({shelf(6, {P1, R1, R2, R3})}), 1, 0, 0, 0xE7D23526, kept({all}), 1, 0, 0}); g_lists[3] = 2;
+}
 static vise_status_t VISE_CALL image(void*, vise_target_image_info_v1* i) { i->base_address = (u64)g_code - 0x1CD5270; return VISE_OK; }
 static void game_code(bool known) {
     static const u8 E[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8D, 0x3D, 0, 0, 0, 0, 0x89, 0xCE, 0x48, 0x89, 0xF9, 0xE8, 0, 0, 0, 0, 0x48, 0xB8, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x48, 0x8D, 0x4C, 0x24, 0x28, 0x89, 0xF2, 0x41, 0xB0, 0x01, 0x48, 0x89, 0x01, 0xE8, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x48, 0x89, 0xF9, 0x0F, 0x95, 0xC3, 0xE8, 0, 0, 0, 0};
-    g_code = (u8*)VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE); memcpy(g_code, E, sizeof E); *(u32*)(g_code + 0x200) = 0x7E475; if (!known) g_code[0] = 0xE9;
+    g_code = (u8*)VirtualAlloc(0, 0x2200000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE); memcpy(g_code, E, sizeof E); *(u32*)(g_code + 0x200) = 0x7E475; if (!known) g_code[0] = 0xE9;
     auto to = [](u32 at, u32 there) { *(int*)(g_code + at) = (int)there - (int)at - 4; }; auto far_jump = [](u32 at, void* f) { g_code[at] = 0x48; g_code[at + 1] = 0xB8; *(void**)(g_code + at + 2) = f; g_code[at + 10] = 0xFF; g_code[at + 11] = 0xE0; };
     to(0x0A, 0x200); to(0x14, 0x100); to(0x30, 0x120); to(0x3E, 0x140); far_jump(0x100, (void*)text_lock); far_jump(0x120, (void*)text_words); far_jump(0x140, (void*)text_unlock);
 }
@@ -63,17 +75,17 @@ static vise_tick_fn g_tick; static vise_hud_fn g_hud; static vise_key_fn g_key; 
 static vise_status_t VISE_CALL reg_hud(void*, vise_hud_fn f, void*, vise_handle_t* h) { g_hud = f; *h = {90, 1}; return VISE_OK; }
 static vise_status_t VISE_CALL reg_key(void*, vise_key_fn f, void*, vise_handle_t* h) { g_key = f; *h = {91, 1}; return VISE_OK; }
 static uint32_t VISE_CALL canvas(void*, uint32_t, uint32_t) { return ++g_pictures; }
-static int32_t VISE_CALL fill(void*, uint32_t, const uint8_t*, size_t, uint32_t) { return 1; }
+static int g_empty = 0; static int32_t VISE_CALL fill(void*, uint32_t, const uint8_t* p, size_t n, uint32_t pitch) { g_empty = 0; for (int x = (int)pitch / 4 - 1; x >= 0; x--, g_empty++) for (size_t y = 0; y < n / pitch; y++) if (p[y * pitch + x * 4 + 3] > 128 && p[y * pitch + x * 4] > 128) return 1; return 1; }  // empty columns on the right of the last picture made
 static float g_wide = 1920, g_high = 1200, g_top = 590, g_card = 690;  // the screen; where the lines may be: above the card and its button R3
 static int32_t VISE_CALL picture(void*, uint32_t, float x, float y, float w, float h, float, float, float, float) { const int m = (int)(y + h / 2); if (g_drawn && abs(m - g_drawn_y) < h) g_drawn = -9; if (x > 0 && x + w <= g_wide && y >= g_top && y + h <= g_card) g_drawn++; if (g_drawn == 1) g_drawn_y = m; return 1; }  // one over the other, or on the card (capture of 27/12: it starts at 690, with its pages): not drawn
 static void VISE_CALL drop(void*, uint32_t) {}
 static bool command() { vise_draw_api_v1 d = {}; d.size = sizeof d; d.viewport_width = g_wide; d.viewport_height = g_high; d.create_canvas = canvas; d.update_canvas = fill; d.draw_canvas = picture; d.destroy_canvas = drop; g_drawn = 0; g_hud(0, &d); return g_drawn > 0; }  // is the command on screen
-static int g_refuse = 1;
+static int g_refuse = 1; typedef u64 (*Refresh)(u64, u64); static Refresh h_text = 0; static bool g_follows = true; static int g_refreshed = 0; static u64 real_refresh(u64, u64 how) { g_refreshed++; return how + 7; }
 static vise_status_t VISE_CALL reg_tick(void*, vise_tick_fn f, void*, vise_handle_t* h) { g_tick = f; *h = {1, 1}; return VISE_OK; }
 static vise_status_t VISE_CALL unreg(void*, vise_handle_t) { return VISE_OK; }
 static vise_status_t VISE_CALL reg_hook(void*, const vise_hook_desc_v1* d, vise_handle_t* h) {
     if (g_refuse-- > 0) return VISE_ERR_UNAVAILABLE;
-    if (d->target_rva == 0x1517F60) { h_notify = (Changed)d->detour; *d->original = (void*)real_notify; } else if (d->target_rva == 0x3E9DE50) { h_effects = (Effects)d->detour; *d->original = (void*)real_effects; } else return VISE_ERR_INVALID_ARG;
+    if (d->target_rva == 0x1517F60) { h_notify = (Changed)d->detour; *d->original = (void*)real_notify; } else if (d->target_rva == 0x3E9DE50) { h_effects = (Effects)d->detour; *d->original = (void*)real_effects; } else if (d->target_rva == 0xB85300 && g_follows && d->expected_len == 19 && d->expected[0] == 0x41) { h_text = (Refresh)d->detour; *d->original = (void*)real_refresh; } else return VISE_ERR_INVALID_ARG;
     static u32 n = 2; *h = {++n, 1}; return VISE_OK;
 }
 static vise_status_t VISE_CALL invoke(void*, u64 id, vise_native_ctx_v1* c) {
@@ -85,7 +97,7 @@ static vise_status_t VISE_CALL invoke(void*, u64 id, vise_native_ctx_v1* c) {
         case 0x2398539F4790833DULL: { static std::map<u32, u8*> kept; u8*& q = kept[(u32)a[0]]; if (!q) q = array<u64>({0x6226C76700000001ULL, 0x7318683200000000ULL | (u32)a[0]}); ((u64*)a[1])[2] = (u64)q; r = g_names.count((u32)a[0]); break; }
         case 0x5649534554584C47ULL: { auto f = g_names.find((u32)a[0]); if (g_words && f != g_names.end()) { strcpy_s((char*)a[1], a[2], f->second.c_str()); r = f->second.size(); } break; }
         case 0xA30CCB4C6C838EE9ULL: r = g_names.count((u32)a[0]); break;
-        case 0xAE6600DA1235EB35ULL: r = a[0] == R1 ? 77 : 55; break;
+        case 0xAE6600DA1235EB35ULL: r = a[0] == R1 || a[0] == R2 || a[0] == R3 ? 77 : a[0] == T1 ? 88 : 55; break;
         case 0x5908565E92A7BEBFULL: { static u8 *p1 = array<u32>({PA}), *p2 = array<u32>({PD}); *(u64*)a[1] = a[0] == P1_PRESET ? (u64)p1 : a[0] == P2_PRESET ? (u64)p2 : 0; break; }
         case 0x2E5B68EBD9A750A6ULL: r = AMMO; break;
         case 0xA52A97A900A04A9FULL: r = (a[0] == AMMO || a[0] == SKIN) && a[1] == 0x3AA8CD12; break;
@@ -140,13 +152,38 @@ static std::string g_logfile; static std::string band() {  // the upper line, as
 static void new_shop() { g_shop = obj(); g_panel = obj(); u8* l = obj(); at<u64>(g_panel, 0x98) = (u64)l; at<u8>(g_panel, 0x90) = 1; at<u64>(g_shop, 0x108) = (u64)g_panel; at<int>(g_shop, 0x3C) = 1; at<u8>(g_shop, 0x79) = at<u8>(g_shop, 0x78) = 1; at<u32>(g_shop, 0x7C) = 0x47F9E331; }
 static bool l3_kept() { return at<u8>(g_shop, 0x79) == 1 && at<u8>(g_shop, 0x78) == 1 && at<u32>(g_shop, 0x7C) == 0x47F9E331; }  // the game turns the weapon with it
 
-int main(int c, char** v) {
+// ---- the card as the game lays it out: a text, its parents, up to the whole screen (3840 x 2160), as read in the game on 29/12 ----
+struct Laid { std::vector<u8*> o; u8* text() { return o[0]; } void show(bool on) { for (u8* x : o) at<u8>(x, 0x155) = on; } void top(float y, float bottom = 1984) { at<float>(o[5], 0x124) = y; at<float>(o[5], 0x11C) = bottom - y; } };
+static Laid laid(float y, float x = 2912, u32 label = 0x11C4AAB3) {
+    static const u32 KIND[14] = {0x61A2C90, 0x63100A0, 0x63100A0, 0x6310470, 0x631AD00, 0x63100A0, 0x6310470, 0x6310470, 0x6312440, 0x61A16D0, 0x63112E0, 0x61A1AC0, 0x619F590, 0x6310BD0}; Laid l;
+    for (int i = 0; i < 14; i++) { u8* n = obj(0x200, (u64)g_code - 0x1CD5270 + KIND[i]); if (i) at<u64>(l.o.back(), 0x70) = (u64)n; at<float>(n, 0x118) = i < 9 ? 864.f : 3840.f; at<float>(n, 0x11C) = 2160; at<float>(n, 0x120) = i < 9 ? x : 0; l.o.push_back(n); }
+    at<u32>(l.text(), 0x198) = label; l.top(y); l.show(true); return l;
+}
+static void refresh(Laid& l) { if (h_text && h_text((u64)l.text(), 1) != 8) g_lost++; }
+
+static void following(const Ratings& p1) {  // where the card is: the line stays 24 lines of 1080 above its top
+    g_top = 0; g_card = 1200; script(); command(); card(P1, p1); ticks(60); auto near_to = [](int want) { script(); ticks(160); return command() && abs(icon("rb") - want) <= 1; }; const bool fixed = near_to(550);
+    Laid other = laid(700, 2912, 0xE6802F30), shop = laid(1124.8f, 2940); refresh(other); ticks(60); check("fiche inconnue : hauteur fixe", fixed && near_to(550)); refresh(shop); check("fiche avec sa rangee de pages : la ligne juste au-dessus (capture du 29/12, 16 h 38)", near_to(548));
+    shop.top(1229.4f); const bool tall = near_to(592); shop.top(1342); check("fiche sans pages, puis plus basse : la ligne suit", tall && near_to(639) && g_drawn == 2);
+    Laid second = laid(1148.8f); second.show(false); refresh(second); const bool hidden = near_to(639); shop.show(false); second.show(true); const bool swapped = near_to(559); at<u8>(second.o[9], 0x155) = 0; shop.show(true); check("plusieurs fiches gardees par le jeu : seule celle a l'ecran compte", hidden && swapped && near_to(639)); at<u8>(second.o[9], 0x155) = 1; second.show(false);
+    g_wide = 2560; g_high = 1440; g_card = 1440; command(); check("suivie aussi en 2560 x 1440", near_to(599)); g_wide = 1920; g_high = 1200; g_card = 1200; command();
+    shop.show(false); ticks(100); const bool held = near_to(639); ticks(700); check("fiche introuvable : gardee un instant, puis hauteur fixe", held && near_to(550)); shop.show(true); check("puis suivie de nouveau", near_to(639));
+    at<u8>(g_shop, 8) = 1; ticks(700); shop.show(false); at<u8>(g_shop, 8) = 0; ticks(60); const bool waits = !command(); shop.top(1229.4f); shop.show(true); const bool then = near_to(592); at<u8>(g_shop, 8) = 1; ticks(700); shop.show(false); at<u8>(g_shop, 8) = 0; ticks(600); check("a l'ouverture : attend la fiche, sans jamais rester cachee", waits && then && near_to(550)); shop.show(true); ticks(60);
+    { shop.top(1229.4f); shop.show(true); at<u8>(g_shop, 8) = 1; ticks(700); at<u8>(g_shop, 8) = 0; ticks(60); const bool early = command(); shop.top(1124.8f); int wrong = 0, seen = 0; for (int i = 0; i < 20; i++) { script(); ticks(20); if (command()) { seen++; wrong += abs(icon("rb") - 548) > 1; } } check("la rangee des pages arrive apres : aucun saut a l'ouverture", !early && seen > 5 && !wrong); }
+    const u64 kind = *(u64*)shop.o[5]; *(u64*)shop.o[5] = 5; ticks(700); const bool odd = near_to(550); *(u64*)shop.o[5] = kind; shop.top(100); ticks(700); const bool out = near_to(550); shop.top(1342); at<float>(shop.o[5], 0x120) = NAN; ticks(700); check("autre version du jeu, valeurs folles : hauteur fixe", odd && out && near_to(550)); at<float>(shop.o[5], 0x120) = 2940;
+    for (int i = 0; i < 100; i++) { Laid old = laid(1000); old.show(false); refresh(old); } refresh(shop); check("beaucoup de vieilles fiches : la bonne est retrouvee", near_to(639));
+    HANDLE t = CreateThread(0, 0, [](void* s) -> DWORD { for (int i = 0; i < 200000; i++) refresh(*(Laid*)s); return 0; }, &second, 0, 0); while (WaitForSingleObject(t, 0) == WAIT_TIMEOUT) g_tick(0, 0.01); CloseHandle(t); check("textes rafraichis par un autre fil du jeu : rien ne se perd", g_refreshed > 200000 && near_to(639));
+    { u8* page = (u8*)VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); memcpy(page, shop.text(), 0x200); shop.show(false); at<u8>(page, 0x155) = 1; for (size_t i = 1; i < shop.o.size(); i++) at<u8>(shop.o[i], 0x155) = 1; h_text((u64)page, 1); const bool there = near_to(639); VirtualFree(page, 0, MEM_RELEASE); ticks(700); check("fiche rendue par le jeu : hauteur fixe, sans erreur", there && near_to(550)); }
+    g_top = 590; g_card = 690;
+}
+
+int main(int c, char** v) {  // third argument, "fiche": only the lines that follow the card
     // A pad of our own: the one plugged into this PC must not press anything during the checks.
     HMODULE pad = c > 2 ? LoadLibraryA(v[2]) : 0; volatile LONG* buttons = pad ? (volatile LONG*)GetProcAddress(pad, "g_buttons") : 0; check("fausse manette", buttons != 0); if (!buttons) return 1;
     char full[MAX_PATH]; GetFullPathNameA(v[1], MAX_PATH, full, 0); std::string dir = full; dir = dir.substr(0, dir.find_last_of("\\/") + 1); g_logfile = dir + "weapon_compare.log"; DeleteFileA((dir + "WeaponCompare.ini").c_str());
     HMODULE m = LoadLibraryA(v[1]); auto init = (vise_plugin_entry_fn)GetProcAddress(m, "vise_plugin_init"); check("module charge", m && init); if (!init) return 1;
     vise_host_api_v1 h = {}; h.size = sizeof h; h.abi_major = 1; h.abi_minor = 10; h.register_tick = reg_tick; h.unregister_tick = unreg; h.register_hook = reg_hook; h.unregister_hook = unreg; h.invoke_native = invoke; h.register_hud = reg_hud; h.unregister_hud = unreg; h.register_key = reg_key; h.unregister_key = unreg; h.subscribe_event = sub; h.unsubscribe_event = unreg; h.emit_event = emit;
-    const bool known = !getenv("SANS_NOMS"); game_code(known); h.target_image = image;  // SANS_NOMS=1: a game whose function is not the one expected
+    const bool known = !getenv("SANS_NOMS"); g_follows = known; game_code(known); game_shelves(known); h.target_image = image;  // SANS_NOMS=1: a game whose function is not the one expected
     vise_plugin_info_v1 info = {}; check("VISE accepte", init(&h, &info) == VISE_OK && g_tick); ticks(1200); check("accroches posees apres un refus", h_effects && h_notify); if (!h_notify) return 1;
 
     const Ratings p1 = {{42, 52, 84, 44}}, r1 = {{70, 60, 40, 80}}, p2_stock = {{55, 48, 80, 46}}, p2_mine = {{60, 54, 75, 46}};
@@ -154,12 +191,14 @@ int main(int c, char** v) {
     // around it, as in the game: something that is no weapon, and the same type put aside; the pistol itself is in none of the usual hands
     g_own = {{0x999, {}}, {P3, {}, true, 0xB0D77466}, {P2, {{PB, {}}, {PC, {{PB, {}}}}, {PD, {}}, {OFF_PART, {}, false}, {AMMO, {}}}, true, 0x1D2757A5}};
     new_shop(); card(P1, p1); ticks(40);
+    check("fiche suivie : accroche posee, ou refusee sans gener le reste", (h_text != 0) == known);
+    if (c > 3) { if (known) following(p1); check("rien de perdu en route", !g_lost && !g_wrong); printf("%d controles, %d echec(s)\n", done, bad); return bad != 0; }
     check("premiere fiche : degats en rouge", is(0, 60, 42, 1, 0)); check("precision en rouge", is(1, 54, 52, 1, 0)); check("maniabilite en bleu avec la fleche", is(2, 75, 84, 2, 1)); check("portee en rouge", is(3, 46, 44, 1, 0));
-    check("arme comparee ecrite", band() == "Face \xC3\xA0 : Duke 1922");
+    check("arme comparee ecrite", band() == "Compar\xC3\xA9 \xC3\xA0 : Duke 1922");
     notify(g_shop + 0xB4); ticks(40); check("commande affichee, L3 laisse au jeu", command() && g_drawn == 2 && l3_kept());
     card(P1, p1); check("fiche suivante : dessinee tout de suite, sans attendre", is(0, 60, 42, 1, 0) && is(3, 46, 44, 1, 0));
     bars(g_panel, p1, 0, false); check("fiche redessinee par le jeu : la comparaison reste", is(0, 60, 42, 1, 0) && is(2, 75, 84, 2, 1) && is(3, 46, 44, 1, 0));
-    ticks(40); press(); check("RB : d'origine", is(0, 55, 42, 1, 0) && is(1, 48, 52, 2, 1) && is(2, 80, 84, 2, 1) && is(3, 46, 44, 1, 0) && band() == "Face \xC3\xA0 : Duke 1922" && command());
+    ticks(40); press(); check("RB : d'origine", is(0, 55, 42, 1, 0) && is(1, 48, 52, 2, 1) && is(2, 80, 84, 2, 1) && is(3, 46, 44, 1, 0) && band() == "Compar\xC3\xA9 \xC3\xA0 : Duke 1922" && command());
     press(); check("RB : non, la fiche du jeu", plain(p1) && band().empty() && command());
     card(P1, p1); ticks(40); check("reste sur non", plain(p1));
     { // the script moves its objects: old copies stay behind
@@ -182,7 +221,7 @@ int main(int c, char** v) {
     { struct { u32 item; Ratings bare, shown; } seen[] = {{0xF2ABAE5D, {{68, 76, 40, 75}}, {{68, 84, 27, 84}}}, {0x51D3A2E9, {{70, 40, 78, 50}}, {{70, 42, 74, 50}}}, {0x6DBBEA37, {{75, 38, 62, 20}}, {{75, 41, 59, 20}}}};  // cards of the game, 27/12/2026: SM-69, Kalinga .50, Gorse 425
       int ok = 0; for (auto& k : seen) for (auto& t : VARIANTS) if (t.item == k.item) { Ratings n = k.bare; for (int i = 0; i < 4; i++) n.v[i] += t.adds[i]; ok += n == k.shown; } check("trois fiches vues en jeu : notes exactes", ok == 3); }
     worn({{PB, {}}}); check("pieces changees : relues", is(0, 50, 42, 1, 0) && is(1, 52, 52, -1, 0));
-    { new_shop(); g_french = false; ticks(5200); card(P1, p1); ticks(40); notify(g_shop + 0xB4); ticks(40); check("autre magasin, en anglais", band() == "Against: Duke 1922" && command()); }
+    { new_shop(); g_french = false; ticks(5200); card(P1, p1); ticks(40); notify(g_shop + 0xB4); ticks(40); check("autre magasin, en anglais", band() == "Compared to: Duke 1922" && command()); }
     { // the game does not hand out its words, and the holder is found through the character
         g_holder = false; g_words = false; Sleep(1100); card(P1, p1); ticks(40); check("conteneur trouve par le personnage", is(0, 50, 42, 1, 0) && !band().empty()); g_holder = true; g_words = true; }
     { const Ratings custom = {{47, 52, 79, 44}}; press(); card(P1, custom); ticks(40); check("d'origine, arme du magasin a d'autres notes : les siennes, contre la mienne d'origine", is(0, 55, 47, 1, 0) && is(1, 48, 52, 2, 1)); press(); press(); }
@@ -236,17 +275,18 @@ int main(int c, char** v) {
         auto on = [&](int place) { at<int>(root, 0xFC) = place; at<u8>(root, 0x162) = place < 10; ticks(60); }; auto l3 = [] { g_l3 = true; ticks(120); g_l3 = false; ticks(160); };
         const Ratings es9 = {{48, 50, 82, 42}}, k17 = {{40, 42, 85, 38}}, duke = {{50, 52, 80, 46}};
         g_own = {{P4, {}, true, 0x7A78C04D}, {P3, {}, true, 0x7A78C04D}, {P2, {{PB, {}}}, true, 0x1D2757A5}}; Sleep(1100); g_hand = P2; script(); on(1); card(P3, k17); ticks(100);
-        check("roue : comparee a l'arme en main, une seule ligne avec L3", is(0, 50, 40, 1, 0) && band() == "Against: Duke 1922 (2/2)" && command() && g_drawn == 1 && icon("l3") == 550 && icon("lb") == -1 && icon("rb") == -1);
-        notify(g_panel + 0x29); ticks(400); check("roue : titre annonce apres les barres, la ligne reste", is(0, 50, 40, 1, 0) && band() == "Against: Duke 1922 (2/2)" && command());
+        check("roue : comparee a l'arme en main, une seule ligne avec L3", is(0, 50, 40, 1, 0) && band() == "Compared to: Duke 1922 (2/2)" && command() && g_drawn == 1 && icon("l3") == 550 && icon("lb") == -1 && icon("rb") == -1);
+        notify(g_panel + 0x29); ticks(400); check("roue : titre annonce apres les barres, la ligne reste", is(0, 50, 40, 1, 0) && band() == "Compared to: Duke 1922 (2/2)" && command());
         header(g_panel); ticks(260); const bool thrown = !command() && band().empty(); card(P3, k17); ticks(20); notify(g_panel + 0x29); ticks(260); check("roue : objet sans notes, puis une arme", thrown && is(0, 50, 40, 1, 0) && command());
         press(); { g_other = true; ticks(120); g_other = false; ticks(160); } check("roue : LB et RB restent au jeu", is(0, 50, 40, 1, 0) && band().find("Duke 1922") != std::string::npos);
-        l3(); check("roue : L3 change d'arme", is(0, 48, 40, 1, 0) && band() == "Against: Girardi ES9 (1/2)");
+        l3(); check("roue : L3 change d'arme", is(0, 48, 40, 1, 0) && band() == "Compared to: Girardi ES9 (1/2)");
         card(P2, duke); ticks(60); const bool kept = is(0, 48, 50, 2, 1); on(10); const bool closed = !command() && band().empty(); on(2); card(P2, duke); ticks(60); check("roue : choix garde jusqu'a sa fermeture ; l'arme en main n'est pas comparee", kept && closed && plain(duke) && !command());
         card(P4, es9); ticks(60); *buttons = 0x40; ticks(120); *buttons = 0; ticks(160); const bool by_pad = is(0, 40, 48, 2, 1); g_keyboard = true; g_key(0, VK_TAB, 1, 0); ticks(260); const bool tab = is(0, 40, 48, 2, 1); g_key(0, 'G', 1, 0); ticks(260); g_keyboard = false; check("roue : L3 a la manette, G au clavier, pas Tab", by_pad && tab && is(0, 50, 48, 1, 0));
         g_speed = 3; ticks(1300); const bool walk = command(); g_speed = 0; at<u8>(g_panel, 0x90) = 0; notify(g_panel + 0x90); ticks(60); const bool items = !command(); at<u8>(g_panel, 0x90) = 1; check("roue : ouverte en marchant, rien sur la page des objets", walk && items);
         { // Lucia on 29/12: the Duke on her, the others in the trunk, all in the same slot
           g_own[0].trunk = g_own[1].trunk = true; Sleep(1100); ticks(60); g_hand = P2; script(); card(P2, duke); ticks(60); l3(); const bool alone = plain(duke) && !command(); card(P3, k17); ticks(60);
-          check("roue : armes du coffre jamais proposees, comparees a celle qu'elle porte", alone && is(0, 50, 40, 1, 0) && band() == "Against: Duke 1922" && command());
+          check("roue : armes du coffre jamais proposees, comparees a celle qu'elle porte", alone && is(0, 50, 40, 1, 0) && band() == "Compared to: Duke 1922" && command());
+          { command(); const int alone_empty = g_empty; check("roue : une seule arme, pas de bouton, le texte va jusqu'au bord", alone_empty <= 6 && g_drawn == 1); }
           g_own[2].trunk = true; Sleep(1100); ticks(60); card(P4, es9); ticks(60); const bool none = plain(es9) && !command(); l3(); check("roue : rien sur elle, L3 ne fait rien", plain(es9) && !command() && band().empty()); g_equipped = false; Sleep(1100); ticks(60); card(P3, k17); ticks(60);
           check("roue : rien sur elle, fiche du jeu ; sans reponse du jeu, comme avant", none && command()); g_equipped = true; for (auto& o : g_own) o.trunk = false; g_no_data = true; Sleep(1100); ticks(60); card(P4, es9); ticks(60); check("roue : arme sans donnees chez le jeu, pas comparee", plain(es9) && !command()); g_no_data = false; Sleep(1100); ticks(60); }
         { g_own[2].parts.push_back({0x0CB1AC53, {}}); Sleep(1100); ticks(60); const Ratings twice = {{50, 56, 76, 43}}; g_hand = P3; script(); card(P2, twice); ticks(60); const bool own = is(0, 40, 50, 2, 1) && is(1, 42, 52, 2, 1);
@@ -259,18 +299,31 @@ int main(int c, char** v) {
         for (auto& o : g_own) o.trunk = true; Sleep(1100); card(P1, p1); ticks(60); check("magasin : rien sur elle, les armes du coffre sont comparees", !plain(p1) && command() && !band().empty());
         card(R1, {{70, 60, 40, 80}}); ticks(60); const bool none = plain({{70, 60, 40, 80}}) && !command() && band().empty(); press(); { g_other = true; ticks(120); g_other = false; ticks(160); } l3();
         check("magasin : aucune arme de ce type, fiche du jeu, boutons sans effet", none && plain({{70, 60, 40, 80}}) && !command() && band().empty());
+        { const Ratings taser = {{10, 40, 90, 20}}, assault = {{50, 60, 58, 62}}, tactical = {{48, 78, 56, 70}}; auto see = [&](u32 w, const Ratings& r) { card(w, r); ticks(60); return band(); }; auto next = [&] { g_other = true; ticks(120); g_other = false; ticks(160); return band(); };
+          g_own = {{T1, {}, true, 0x1D2757A5}, {P2, {{PB, {}}}, true, 0x1D2757A5, true}}; Sleep(1100); see(P1, p1); ticks(60);
+          const std::string a = see(T1, taser); check("rayons du vendeur : le taser est compare au pistolet, sinon a rien", a == (known ? "Compared to: Duke 1922" : "") && command() == known);
+          const std::string b = see(P1, p1); check("rayons : un pistolet est compare a un pistolet avant le taser, meme range", b == (known ? "Compared to: Duke 1922 (1/2)" : "Compared to: Duke 1922"));
+          if (known) { const std::string n = next(); check("rayons : le taser vient ensuite", n == "Compared to: Taser X26 (2/2)" && is(0, 10, 42, 2, 1)); next(); }
+          const std::string p4 = see(P4, {{48, 50, 82, 42}}); check("rayons : arme vendue nulle part, comparee a son type", p4 == "Compared to: Duke 1922");
+          g_own = {{R2, {}, true, 0x1D2757A5}, {R1, {}, true, 0x1D2757A5}}; Sleep(1100); see(P1, p1); ticks(60);
+          const std::string s = see(R3, assault); check("rayons : le fusil du meme rayon, pas celui d'un autre", s == (known ? "Compared to: Laird 350" : "Compared to: Mediator (1/2)"));
+          const std::string t = see(R2, tactical); check("rayons : seul de son rayon, compare a son type", t == "Compared to: Laird 350" && command());
+          g_own = {{R1, {}, true, 0x1D2757A5}, {R3, {}, true, 0x1D2757A5}}; Sleep(1100); see(P1, p1); ticks(60);
+          const std::string first = see(R2, tactical), second = next(); see(P1, p1); check("rayons : sans arme du rayon, celles du type, et le choix est garde", first == "Compared to: Laird 350 (1/2)" && second == "Compared to: Duke 556 (2/2)" && see(R2, tactical) == second); }
         g_own = {{P2, {{PB, {}}}, true, 0x1D2757A5}}; Sleep(1100); }
     { // Realistic Guns: other words on the same labels, changed while the game runs
         g_shown[P2] = "Colt M1911"; Sleep(1100); card(P1, p1); ticks(60); const std::string real = band(); g_shown.clear(); Sleep(1100); card(P1, p1); ticks(60);
-        check("noms d'un autre mod : affiches, puis ceux d'origine s'il les retire", (real == (known ? "Against: Colt M1911" : "Against: Duke 1922")) && band() == "Against: Duke 1922");
-        g_shown[P2] = "Colt M1911"; g_reads_fail = true; Sleep(1100); card(P1, p1); ticks(60); const std::string kept = band(); g_reads_fail = false; ticks(60); check("noms : une erreur du jeu ne bloque rien", kept == "Against: Duke 1922" && is(0, 50, 42, 1, 0)); g_shown.clear();
+        check("noms d'un autre mod : affiches, puis ceux d'origine s'il les retire", (real == (known ? "Compared to: Colt M1911" : "Compared to: Duke 1922")) && band() == "Compared to: Duke 1922");
+        g_shown[P2] = "Colt M1911"; g_reads_fail = true; Sleep(1100); card(P1, p1); ticks(60); const std::string kept = band(); g_reads_fail = false; ticks(60); check("noms : une erreur du jeu ne bloque rien", kept == "Compared to: Duke 1922" && is(0, 50, 42, 1, 0)); g_shown.clear();
         check("noms : lus sous le verrou du jeu, toujours rendu", !g_locked && !g_unlocked_reads); }
     card(P1, p1); ticks(40); check("toujours en marche a la fin", is(0, 50, 42, 1, 0)); check("aucune fonction inconnue appelee", !g_wrong);
     std::string log; if (FILE* f = fopen((dir + "weapon_compare.log").c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) log.append(b, n); fclose(f); }
     check("journal : controle des notes", log.find("\"FF-50\" 42 52 84 44, worked out as sold: 42 52 84 44, same; compared with Duke 1922") != std::string::npos && log.find("\"Duke 1922\" 60 54 75 46, worked out with my parts: 60 54 75 46, same") != std::string::npos);
     check("journal : armes portees", log.find("carried: 2 weapons among 3 items") != std::string::npos && log.find("\"Duke 1922\" in 1D2757A5") != std::string::npos);
     check("journal : variante reconnue", log.find("\"Duke 1922\" 50 50 76 43, worked out as sold: 55 48 80 46, a variant") != std::string::npos && log.find("parts of the variant 0CB1AC53") != std::string::npos);
-    check("textes courts", against_text("Fortune & Son Moreland 850", 2, 3, true) == "Face \xC3\xA0 : Moreland 850 (2/3)" && against_text("Hawk & Little .38", 1, 1, false) == "Against: Hawk & Little .38" && against_text("", 1, 2, true) == "Face \xC3\xA0 : mon arme (1/2)");
+    check("journal : rayons lus dans le jeu, ou absents sans gener", (log.find("shelves of the shops: 7 items sorted") != std::string::npos) == known && (log.find("shelves of the shops: not found") != std::string::npos) == !known);
+    check("textes courts", against_text("Fortune & Son Moreland 850", 2, 3, true) == "Compar\xC3\xA9 \xC3\xA0 : Moreland 850 (2/3)" && against_text("Hawk & Little .38", 1, 1, false) == "Compared to: Hawk & Little .38" && against_text("", 1, 2, true) == "Compar\xC3\xA9 \xC3\xA0 : mon arme (1/2)");
+    check("textes courts : noms du jeu, a espaces insecables", against_text("Fortune\xC2\xA0&\xC2\xA0Son Laird\xC2\xA0" "350", 1, 1, true) == "Compar\xC3\xA9 \xC3\xA0 : Laird 350" && against_text("Hawk\xC2\xA0&\xC2\xA0Little Mediator", 1, 1, false) == "Compared to: Mediator" && against_text("Hawk\xC2\xA0&\xC2\xA0Little .38", 1, 1, false) == "Compared to: Hawk & Little .38");
     check("la fiche du jeu ne recoit aucun texte", !at<u8>(g_panel, 0x50) && !at<u32>(g_panel, 0x54));
     { const char* made = "names: error in the function of the game"; const size_t at = log.find(made); if (known && at != std::string::npos) log.erase(at, strlen(made)); check("journal : aucune erreur, sauf celle provoquee", (at != std::string::npos) == known && log.find("error") == std::string::npos); }
     printf("%d controles, %d echec(s)\n", done, bad); return bad != 0;

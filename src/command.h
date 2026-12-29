@@ -25,11 +25,11 @@ static std::vector<unsigned char> letters(const std::wstring& t, const wchar_t* 
     if (of) SelectObject(dc, of); if (f) DeleteObject(f); DeleteDC(dc); return r;
 }
 
-// space: width kept empty for the game's own button, drawn by the script; 0 draws the key here. screen: height of the screen in pixels. The sizes come from the game's pause menu at 1920x1200.
+// space: width kept empty for the game's own button, drawn by the script; 0 draws the key here; -1: no button, the text ends at the right. screen: height of the screen in pixels. The sizes come from the game's pause menu at 1920x1200.
 static Picture command_picture(const std::wstring& text, const std::wstring& key, bool round, float screen, int space) {
     Picture p; const float cap = screen * 0.0153f, edge = (std::max)(1.f, screen * 0.0017f), keycap = cap * (key.size() > 1 ? 0.62f : 0.9f); int tw, tb, kw, kb;
     std::vector<unsigned char> t = letters(text, L"Bahnschrift SemiCondensed", cap, &tw, &tb), k = letters(key, L"Bahnschrift", keycap, &kw, &kb); if (t.empty() || k.empty()) return p;
-    const int side = space ? space : (std::max)((int)lroundf(screen * (round ? 0.0235f : 0.0204f)), kw + (int)lroundf(cap * 0.35f)), gap = (int)lroundf(screen * 0.0135f), m = (int)ceilf(edge) + 1;
+    const int side = space < 0 ? 0 : space ? space : (std::max)((int)lroundf(screen * (round ? 0.0235f : 0.0204f)), kw + (int)lroundf(cap * 0.35f)), gap = space < 0 ? 0 : (int)lroundf(screen * 0.0135f), m = (int)ceilf(edge) + 1;
     p.edge = m; p.w = m + tw + gap + side + m; p.h = (int)lroundf(screen * 0.0254f) + 2 * m; const float mid = p.h / 2.f;
     std::vector<float> white((size_t)p.w * p.h), ink(white.size());
     auto put = [&](std::vector<float>& to, const std::vector<unsigned char>& g, int w, int base, float px, int x0) {  // capitals centred on the middle line

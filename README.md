@@ -9,15 +9,15 @@
 
 *[Version française](README.fr.md)*
 
-> **Your feedback is very welcome.** This is the first public version. Tell me what works, what is wrong or unclear, and what you would like
+> **Your feedback is very welcome.** Tell me what works, what is wrong or unclear, and what you would like
 > to see: [open an issue](https://github.com/JGtm/WeaponCompare/issues). See [what helps](#feedback).
 
-![In the weapon wheel, the Girardi ES9 is compared with the Duke 1922: less damage and accuracy, better handling and range](docs/wheel.jpg)
+![In the weapon wheel, the Prisoner's Kalinga .50 is compared with the Duke 1922: better damage, handling and range, less accuracy](docs/wheel.jpg)
 
 ## How to use it
 
-Look at a weapon: the four ratings (damage, accuracy, handling, range) show the difference with a weapon **of the same type**. A line above the card
-says which one: "Against: Duke 1922 (1/3)".
+Look at a weapon: the four ratings (damage, accuracy, handling, range) show the difference with a weapon **from the same shelf of the gun shop**. A line above the card
+says which one: "Compared to: Duke 1922 (1/3)".
 
 | Where | Compared with | Controller | Keyboard | What it does |
 |---|---|---|---|---|
@@ -25,9 +25,11 @@ says which one: "Against: Duke 1922 (1/3)".
 | | | RB | Q | With its parts, as sold, or no comparison |
 | Weapon wheel | Only the weapons you carry | L3 | G | Next weapon to compare with |
 
-- Unless you choose, you compare with the weapon in your hand, or the first of the same type.
+- Unless you choose, you compare with the weapon in your hand, or the first from the same shelf.
+- The shelves are the game's own: the taser goes with the pistols, and assault rifles are apart from tactical rifles. Nothing of yours on that shelf: you compare
+  with a weapon of the same type, such as an assault rifle for a tactical rifle.
 - In the wheel, the weapon in your hand is compared with nothing.
-- No other weapon of the same type: the game's card stays as it is.
+- No other weapon of the same shelf or type: the game's card stays as it is.
 - At the workshop, trying a part keeps the game's own green and red.
 
 ![In a gun shop, with the two commands above the card](docs/shop.jpg)

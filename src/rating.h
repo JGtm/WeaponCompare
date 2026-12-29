@@ -31,15 +31,16 @@ static Bar bar(int now, int ref, int max) {
     return {ref / 10.0f, now / 10.0f, d / 10.0f, d > 0 ? 2 : d < 0 ? 1 : -1, d > 0};
 }
 
-// The two lines on screen: against which weapon, then how. They read as one: "FACE A : KLOSE K17", "AVEC SES PIECES".
+// The two lines on screen: against which weapon, then how. They read as one: "COMPARE A : KLOSE K17", "AVEC SES PIECES".
 static std::string way_text(Mode m, bool french) {
     static const char* const T[2][MODES] = {{"With its parts", "As sold", "Compare: off"}, {"Avec ses pi\xC3\xA8" "ces", "D'origine", "Comparer : non"}};
     return T[french][m];
 }
-static std::string short_name(const std::string& n) {  // "Fortune & Son Moreland 850": the model is enough
-    const size_t a = n.find(" & "), b = a == std::string::npos ? a : n.find(' ', a + 3); return n.size() > 18 && b != std::string::npos ? n.substr(b + 1) : n;
+static std::string short_name(const std::string& n) {  // "Fortune & Son Moreland 850": the model is enough. The game writes these names with no-break spaces, C2 A0
+    std::string t; for (size_t i = 0; i < n.size(); i++) if (n.compare(i, 2, "\xC2\xA0") == 0) { t += ' '; i++; } else t += n[i];
+    const size_t a = t.find(" & "), b = a == std::string::npos ? a : t.find(' ', a + 3); return t.size() > 18 && b != std::string::npos ? t.substr(b + 1) : t;
 }
 static std::string against_text(const std::string& name, int rank, int count, bool french) {
-    std::string t = (french ? "Face \xC3\xA0 : " : "Against: ") + (name.empty() ? french ? "mon arme" : "my weapon" : short_name(name));
+    std::string t = (french ? "Compar\xC3\xA9 \xC3\xA0 : " : "Compared to: ") + (name.empty() ? french ? "mon arme" : "my weapon" : short_name(name));
     return count > 1 ? t + " (" + std::to_string(rank) + "/" + std::to_string(count) + ")" : t;
 }

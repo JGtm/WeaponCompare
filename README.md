@@ -1,5 +1,7 @@
 # Weapon Compare
 
+![Weapon Compare: is this gun better than yours?](docs/poster.jpg)
+
 **Is this gun better than yours?** The game's own weapon card now tells you. Story mode only.
 
 - **In gun shops,** the weapon on sale is compared with one you own, before you buy it.
@@ -12,7 +14,7 @@
 > **Your feedback is very welcome.** Tell me what works, what is wrong or unclear, and what you would like
 > to see: [open an issue](https://github.com/JGtm/WeaponCompare/issues). See [what helps](#feedback).
 
-![In the weapon wheel, the Prisoner's Kalinga .50 is compared with the Duke 1922: better damage, handling and range, less accuracy](docs/wheel.jpg)
+![In the weapon wheel, the Convict Kalinga .50 is compared with the Duke 1922: better damage, handling and range, less accuracy](docs/wheel.jpg)
 
 ## How to use it
 

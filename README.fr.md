@@ -1,5 +1,7 @@
 # Weapon Compare
 
+![Weapon Compare](docs/poster.jpg)
+
 **Cette arme est-elle meilleure que celle déjà possédée ?** La fiche d'arme du jeu le dit maintenant. Mode histoire uniquement.
 
 - **À l'armurerie,** l'arme en vente est comparée à une arme déjà possédée, avant l'achat.
@@ -12,7 +14,7 @@
 > **Tous les retours sont les bienvenus.** Dire ce qui marche, ce qui est faux ou peu clair, et ce qui manque :
 > [ouvrir un ticket](https://github.com/JGtm/WeaponCompare/issues). Voir [ce qui aide](#retours).
 
-![Dans la roue des armes, le Kalinga .50 du prisonnier est comparé au Duke 1922 : plus de dégâts, meilleures maniabilité et portée, moins de précision](docs/wheel.jpg)
+![Dans la roue des armes, le Kalinga .50 du prisonnier est comparé au Duke 1922 : plus de dégâts, meilleures maniabilité et portée, moins de précision](docs/wheel.fr.jpg)
 
 ## Utilisation
 
@@ -32,7 +34,7 @@ la fiche dit laquelle : « Comparé à : Duke 1922 (1/3) ».
 - Aucune autre arme du même rayon ni du même type : la fiche du jeu ne change pas.
 - À l'atelier, une pièce essayée garde le vert et le rouge du jeu.
 
-![À l'armurerie, avec les deux commandes au-dessus de la fiche](docs/shop.jpg)
+![À l'armurerie, avec les deux commandes au-dessus de la fiche](docs/shop.fr.jpg)
 
 ## À savoir
 

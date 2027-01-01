@@ -10,6 +10,7 @@ static Refresh g_refresh = 0; static u64 g_image = 0; static volatile LONG64 g_t
 static int g_follow = 0;  // 1: hooked; -1: not possible
 
 static u64 my_refresh(u64 text, u64 how) {  // any thread, for every text of the game: the game reads the same object right after
+    if (*(const u32*)(text + 0x198) == 0x0968799F) note_car_text(text);  // "Speed", on the card of a car
     if (*(const u32*)(text + 0x198) == 0x11C4AAB3) {
         bool known = false; for (int i = 0; i < TEXTS && !known; i++) known = (u64)g_texts[i] == text;
         if (!known) InterlockedExchange64(&g_texts[(u32)(InterlockedIncrement(&g_text_at) - 1) % TEXTS], (LONG64)text);

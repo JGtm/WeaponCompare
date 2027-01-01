@@ -7,3 +7,5 @@
 test/WeaponCompare.ini
 *.dll
 release/
+test/sortie/
+test/construire.txt

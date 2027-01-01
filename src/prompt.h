@@ -14,8 +14,9 @@ static Line g_line[COMMANDS]; static SRWLOCK g_line_lock = SRWLOCK_INIT;  // wri
 static volatile LONG g_pad = XBOX; static volatile LONG64 g_until = 0;
 static volatile LONG g_in_wheel = 0;  // the weapon wheel: one line, with L3
 static int g_x = 982, g_y = -1, g_key[COMMANDS + 1] = {'Q', VK_TAB, 'G'}; static bool g_swap = false;  // Q and Tab: what VODKA makes RB and LB of; G: for the wheel, where Tab is held. Thousandths of the screen: right end and middle of the lower line; -1: just above the card; swap: LB and RB the other way round
-static volatile LONG g_key_hit[COMMANDS + 1] = {0, 0, 0};
-static bool on_left(int k) { return (k == WEAPON) != g_swap; }
+static volatile LONG g_key_hit[COMMANDS + 1] = {0, 0, 0}, g_way_key = 0;  // way key: the one of RB is held
+static volatile LONG g_in_car = 0;  // the card of a car: RB for both lines, pressed or held. LB opens the weapon wheel in the street, which closes the card
+static bool on_left(int k) { return !g_in_car && (k == WEAPON) != g_swap; }
 static int picture_of(int k) { return g_in_wheel ? L3 : on_left(k) ? LB : RB; }
 // The game lays its interface out for 1920 x 1080, keeps its shape and pins the card to the bottom: 1200 lines or 1440, what is above the card is not at the same part of the height.
 struct Screen { float w, h, unit; };  // unit: one of these 1080 lines, in pixels
@@ -31,7 +32,7 @@ static struct { u32 id; std::string what; Picture p; } g_canvas[COMMANDS] = {}; 
 static std::wstring wide(const std::string& s) { std::wstring w(s.size(), 0); w.resize(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], (int)w.size())); return w; }
 static std::string button_name(int k, LONG pad) {
     if (g_in_wheel) return pad == KEYBOARD ? std::string(1, (char)g_key[COMMANDS]) : "L3";
-    if (pad == KEYBOARD) return g_key[k] == VK_TAB ? "TAB" : std::string(1, (char)g_key[k]);
+    if (g_in_car) k = WAY; if (pad == KEYBOARD) return g_key[k] == VK_TAB ? "TAB" : std::string(1, (char)g_key[k]);
     return pad == PLAYSTATION ? (on_left(k) ? "L1" : "R1") : on_left(k) ? "LB" : "RB";
 }
 // The game's own pictures: the script says every second how wide they are, against the height of a round button, and is told where to draw.
@@ -70,6 +71,7 @@ static void VISE_CALL on_hud(void*, const vise_draw_api_v1* d) {
     }
 }
 static void VISE_CALL on_key(void*, uint32_t vk, int32_t down, uint32_t mods) {  // may be another thread: only notes it
+    if (vk == (uint32_t)g_key[WAY]) InterlockedExchange(&g_way_key, down != 0);
     if (!down || mods & (VISE_KEY_MOD_REPEAT | VISE_KEY_MOD_CTRL | VISE_KEY_MOD_ALT)) return;
     for (int k = 0; k <= COMMANDS; k++) if (vk == (uint32_t)g_key[k]) InterlockedExchange(&g_key_hit[k], 1);
 }

@@ -21,3 +21,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+src/cars.h finds the player's cars the way ViceGaragePics does (MIT, Copyright (c) 2026 ViceGarage). src/car_table.h takes the names and
+model numbers of the cars from Garage Lens (MIT, Copyright (c) 2026 Garage Lens contributors). Same license text as above.

@@ -47,7 +47,7 @@ static u64 g_lists[4] = {}; static void game_shelves(bool known) {
 static vise_status_t VISE_CALL image(void*, vise_target_image_info_v1* i) { i->base_address = (u64)g_code - 0x1CD5270; return VISE_OK; }
 static void game_code(bool known) {
     static const u8 E[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x8D, 0x3D, 0, 0, 0, 0, 0x89, 0xCE, 0x48, 0x89, 0xF9, 0xE8, 0, 0, 0, 0, 0x48, 0xB8, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x48, 0x8D, 0x4C, 0x24, 0x28, 0x89, 0xF2, 0x41, 0xB0, 0x01, 0x48, 0x89, 0x01, 0xE8, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x48, 0x89, 0xF9, 0x0F, 0x95, 0xC3, 0xE8, 0, 0, 0, 0};
-    g_code = (u8*)VirtualAlloc(0, 0x2200000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE); memcpy(g_code, E, sizeof E); *(u32*)(g_code + 0x200) = 0x7E475; if (!known) g_code[0] = 0xE9;
+    g_code = 0x1CD5270 + (u8*)VirtualAlloc(0, 0xB000000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE); memcpy(g_code, E, sizeof E); *(u32*)(g_code + 0x200) = 0x7E475; if (!known) g_code[0] = 0xE9;
     auto to = [](u32 at, u32 there) { *(int*)(g_code + at) = (int)there - (int)at - 4; }; auto far_jump = [](u32 at, void* f) { g_code[at] = 0x48; g_code[at + 1] = 0xB8; *(void**)(g_code + at + 2) = f; g_code[at + 10] = 0xFF; g_code[at + 11] = 0xE0; };
     to(0x0A, 0x200); to(0x14, 0x100); to(0x30, 0x120); to(0x3E, 0x140); far_jump(0x100, (void*)text_lock); far_jump(0x120, (void*)text_words); far_jump(0x140, (void*)text_unlock);
 }
@@ -67,7 +67,7 @@ static int g_lost = 0;  // calls that do not reach the game as they should
 static const u32 FIELD = 0x3E97B7D7; static u64 real_notify(void* r, u64, const u32* what, u32 phase) { if (r != &g_registry_of_game || (phase == 2 && *what != FIELD)) g_lost++; return 0x1234; }
 static void notify(void* f) { if (h_notify(&g_registry_of_game, (u64)f, &FIELD, 2) != 0x1234) g_lost++; }
 
-static vise_event_fn g_event; static std::string g_told; static int icon(const char* n) { const size_t a = g_told.find("\"" + std::string(n) + "\":"); return a == std::string::npos ? -2 : atoi(g_told.c_str() + a + 5); }  // where the script draws LB, RB and L3
+static vise_event_fn g_event; static std::string g_told; static int icon(const char* n) { const size_t a = g_told.find("\"" + std::string(n) + "\":"); return a == std::string::npos ? -2 : atoi(g_told.c_str() + a + strlen(n) + 3); }  // where the script draws LB, RB and L3
 static vise_status_t VISE_CALL sub(void*, vise_str_view_t n, vise_event_fn f, void*, vise_handle_t* h) { if (std::string(n.data, n.len) == "weapon_compare:buttons") g_event = f; *h = {92, 1}; return VISE_OK; }
 static vise_status_t VISE_CALL emit(void*, vise_str_view_t n, vise_str_view_t p, uint32_t) { if (std::string(n.data, n.len) == "weapon_compare:command") g_told.assign(p.data, p.len); return VISE_OK; }
 static void script() { const char p[] = "{\"lb\":1.4,\"rb\":1.4,\"l3\":1.1}"; g_event(0, {}, {p, sizeof p - 1}); }  // the script of the mod is there
@@ -88,6 +88,8 @@ static vise_status_t VISE_CALL reg_hook(void*, const vise_hook_desc_v1* d, vise_
     if (d->target_rva == 0x1517F60) { h_notify = (Changed)d->detour; *d->original = (void*)real_notify; } else if (d->target_rva == 0x3E9DE50) { h_effects = (Effects)d->detour; *d->original = (void*)real_effects; } else if (d->target_rva == 0xB85300 && g_follows && d->expected_len == 19 && d->expected[0] == 0x41) { h_text = (Refresh)d->detour; *d->original = (void*)real_refresh; } else return VISE_ERR_INVALID_ARG;
     static u32 n = 2; *h = {++n, 1}; return VISE_OK;
 }
+static std::map<u32, int> g_kept;  // the actions kept from the game, and how many times
+static u64 g_focus = 0, g_which = 15; static std::vector<u64> g_known; static int g_set = 0; static u64 g_driving = 0; static std::map<u32, u64> g_kits; static std::map<u64, u32> g_classes;  // the car the player drives; the model of each kit; the class of each model
 static vise_status_t VISE_CALL invoke(void*, u64 id, vise_native_ctx_v1* c) {
     c->return_count = 4; memset(c->returns, 0, sizeof c->returns); u64* a = c->args; u64& r = c->returns[0];
     switch (id) {
@@ -113,6 +115,15 @@ static vise_status_t VISE_CALL invoke(void*, u64 id, vise_native_ctx_v1* c) {
         case 0x397CA033246E825AULL: { u32 h = 0; for (const char* s = g_french ? "fr" : "en"; *s; s++) { h += (u8)*s; h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; r = h + (h << 15); break; }
         case 0x6A8DA5B50C5DE432ULL: r = (g_stick && a[1] == 0x110AD1D2) || (g_other && a[1] == 0xCBD5B26E) || (g_l3 && a[1] == 0xA8F6DE66); break;  // RB, not the stick
         case 0x465FE2ABC5781BB4ULL: if (a[0] == 0x77 && a[1] == 0x88 && c->arg_count == 5) { *(u32*)a[2] = g_hand; r = g_hand != 0; } break;
+        case 0xF863094301664992ULL: if (a[0] != 0 || c->arg_count != 3 || a[2]) g_wrong++; else g_kept[(u32)a[1]]++; break;
+        case 0xE5D157829F6B52FEULL: if (a[0] == 0x77 && c->arg_count == 3 && g_driving) { r = 5; c->returns[1] = 6; } break;
+        case 0x6DEF2C9A2589560CULL: r = a[0] == 5 && a[1] == 6 ? g_driving : a[0] >= 15 && a[1] == 16 ? g_focus : 0; break;
+        case 0x26A8372BB81C7A4FULL: r = 3; break;
+        case 0xB845C964C7984C2EULL: if (a[0] != 3 || c->arg_count != 2) { g_wrong++; break; } if (g_focus) { ((u64*)a[1])[0] = g_which; ((u64*)a[1])[1] = 16; r = 1; } break;
+        case 0xD77E69A98E3441C5ULL: if (a[0] != 3 || a[2] != 16 || c->arg_count != 3) g_wrong++; r = std::count(g_known.begin(), g_known.end(), a[1]); break;
+        case 0xB75562FC1AFDD722ULL: { if (a[0] != 3 || a[2] != 16 || c->arg_count != 4) g_wrong++; g_set++; auto f = std::find(g_known.begin(), g_known.end(), a[1]); if (a[3]) { if (f != g_known.end()) g_wrong++; else g_known.push_back(a[1]); } else if (f != g_known.end()) g_known.erase(f); else g_wrong++; break; }
+        case 0x745232A5EAF4CDBFULL: r = g_kits.count((u32)a[0]) ? g_kits[(u32)a[0]] : 0; break;
+        case 0x295D8BE7A3545C70ULL: r = g_classes[a[0]]; break;
         case 0xD81D48E75A8E2B98ULL: r = g_keyboard; break;
         default: g_wrong++; return VISE_ERR_INVALID_ARG;
     }
@@ -177,22 +188,112 @@ static void following(const Ratings& p1) {  // where the card is: the line stays
     g_top = 590; g_card = 690;
 }
 
+// ---- cars ----
+#include "../src/car_table.h"
+static const CarModel& named(const char* n) { for (auto& c : CARS) if (!strcmp(c.name, n)) return c; printf("no car %s\n", n); exit(1); }
+static u8* g_image_of() { return g_code - 0x1CD5270; }
+static u8* g_bag = 0; static u64 find_inventory(u64 all, u32 who) { return all == 0x5150 && who == 0xC0000002u ? (u64)g_bag : 0; }
+static u8* item(bool car, u32 key, const std::vector<u64>& under) {
+    u8* o = obj(0x80, (u64)g_image_of() + 0x6396700 + 0x40); if (!under.empty()) { at<u64>(o, 8) = kept(under); at<unsigned short>(o, 0x10) = (unsigned short)under.size(); }
+    if (car) at<u64>(o, 0x48) = (u64)g_image_of() + 0x655D0B0; at<u32>(o, 0x68) = key; return o;
+}
+static void garage(const std::vector<const char*>& mine) {  // the player's cars, two of the first; and a record of a car that is not theirs
+    static const u8 F[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8D, 0xB1, 0x00, 0x78, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0x5F, 0x5E, 0x48, 0xB8};
+    u8* f = g_image_of() + 0xB44D50; memcpy(f, F, sizeof F); *(void**)(f + sizeof F) = (void*)find_inventory; f[sizeof F + 8] = 0xFF; f[sizeof F + 9] = 0xE0; *(u64*)(g_image_of() + 0xA922BD8) = 0x5150;
+    std::vector<u64> cars, records; auto record_of = [&](u32 key, const char* n) { u8* r = obj(0x80, 0); at<u32>(r, 0x10) = key; at<u32>(r, 0x18) = 0x9000 + key; g_kits[0x9000 + key] = named(n).model; records.push_back((u64)r); };
+    for (u32 i = 0; i < mine.size(); i++) { record_of(100 + i, mine[i]); cars.push_back((u64)item(true, 100 + i, {})); } if (!mine.empty()) { record_of(200, mine[0]); cars.push_back((u64)item(true, 200, {})); } record_of(300, "Baller ST-D"); records.push_back(0);
+    g_bag = obj(0x150); at<u64>(g_bag, 0x18) = 1234567; at<u64>(g_bag, 0x20) = (u64)item(false, 0, {(u64)item(false, 7, {}), (u64)item(false, 0, cars)});
+    *(u32*)(g_image_of() + 0xA4B9C2C) = (u32)records.size(); *(u64*)(g_image_of() + 0xA4B9C30) = kept(records);
+}
+static u8* g_car_panel = 0; static const u32 CAR_LABEL[5] = {0x0968799F, 0x87FA1F00, 0x2094CFEC, 0x9701E5DC, 0x11122C71};
+static void scan(const int* now) {  // func_0433a9, five times, then the overall rating
+    g_bars.clear(); if (!g_car_panel) { g_car_panel = obj(); at<u64>(g_car_panel, 0x98) = (u64)obj(); at<u8>(g_car_panel, 0x90) = 1; } else at<u32>((u8*)at<u64>(g_car_panel, 0x98), 0x10) = 0;
+    for (int i = 0; i < 5; i++) {
+        u8* b = obj(0x38, 0x1400002000ULL); at<int>(b, 0x2C) = -1; at<u8>(b, 0x24) = 1; at<u32>(b, 8) = CAR_LABEL[i]; notify(b + 8); at<float>(b, 0x14) = 0; notify(b + 0x14); at<float>(b, 0x18) = 10; notify(b + 0x18);
+        for (int f : {0x10, 0x1C, 0x20}) { at<float>(b, f) = now[i] / 10.f; notify(b + f); } at<u8>(b, 0x25) = 1; notify(b + 0x25); at<float>(b, 0x28) = now[i] / 100.f; notify(b + 0x28); g_bars.push_back(b); link(g_car_panel);
+    }
+    at<u8>(g_car_panel, 0xE8) = 1; notify(g_car_panel + 0xE8);
+}
+static bool against(const int* now, const int* ref) { for (int i = 0; i < 5; i++) { const int d = now[i] - ref[i]; if (!is(i, ref[i], now[i], d > 0 ? 2 : d < 0 ? 1 : -1, d > 0)) return false; } return true; }
+static bool g_said_hold = false;  // the lower line says that the button is held
+static std::string lower() { std::string log; if (FILE* f = fopen(g_logfile.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) log.append(b, n); fclose(f); } const size_t a = log.rfind("on screen: ["), b = log.find("] [", a); if (a == std::string::npos) return "?"; std::string s = log.substr(b + 3, log.find(']', b + 3) - b - 3); g_said_hold = false; for (const char* h : {" (maintenir)", " (hold)"}) if (s.size() > strlen(h) && s.compare(s.size() - strlen(h), std::string::npos, h) == 0) { s.resize(s.size() - strlen(h)); g_said_hold = true; } return s; }
+static void next_car() { press(); }  // RB pressed
+static void other_list() { g_stick = true; ticks(600); g_stick = false; ticks(160); }  // RB held
+static void cars(bool on) {
+    #define TO "Compar\xC3\xA9 \xC3\xA0 : "
+    const CarModel &comet = named("Comet S2"), &carbo = named("Carbonizzare"), &kamacho = named("Kamacho"), &retro = named("'88 Comet"), &baller = named("Baller ST-D"), &penumbra = named("'97 Penumbra FF");
+    int same = 0; for (auto& a : CARS) for (auto& b : CARS) if (&a < &b && !memcmp(a.v, b.v, sizeof a.v)) { const bool air = !strcmp(a.name, b.name) || a.v[4] == 55; same += !air; } check("table : deux voitures n'ont jamais les memes notes", !same);
+    g_top = 0; g_card = 1200; script(); command(); garage({}); Laid text = laid(1200, 2912, 0x0968799F), other = laid(900, 2912, 0x0968799F); other.show(false); refresh(other); refresh(text); ticks(1100);
+    scan(comet.v); ticks(60); if (!on) { check("cars=0 : fiche du jeu, aucune ligne", against(comet.v, comet.v) && !command()); return; }
+    check("aucune voiture possedee ni vue : fiche du jeu, aucune ligne", against(comet.v, comet.v) && !command() && band() == "?"); next_car(); other_list(); check("les boutons ne font rien", against(comet.v, comet.v) && !command());
+    text.show(false); ticks(400); Sleep(300); 
+    // the dealership of the mission: the five cars, one after the other
+    text.show(true); scan(carbo.v); ticks(400); check("deuxieme voiture regardee : comparee a la premiere", against(carbo.v, comet.v) && band() == TO "Comet S2" && lower() == "Vues r\xC3\xA9" "cemment" && command());
+    check("une seule voiture : pas de maintien a dire", (lower(), !g_said_hold) && icon("rb2") == -1); next_car(); check("une seule voiture : RB change de liste", lower() == "Comparer : non"); next_car(); check("et revient", lower() == "Vues r\xC3\xA9" "cemment"); g_other = true; ticks(200); g_other = false; ticks(160); check("LB ne fait rien", lower() == "Vues r\xC3\xA9" "cemment" && band() == TO "Comet S2"); { text.show(false); ticks(400); text.show(true); scan(carbo.v); int seen = 0; for (int i = 0; i < 5; i++) { ticks(16); seen += command(); } text.show(false); for (int i = 0; i < 20; i++) { ticks(16); seen += command(); } check("capot : fiche d'un instant, aucune ligne", !seen); } for (auto* x : {&retro, &kamacho, &baller}) { text.show(false); ticks(300); check("fiche fermee : lignes retirees", !command() && band().empty()); text.show(true); scan(x->v); ticks(400); }
+    check("cinquieme : comparee a la quatrieme, 1 sur 4", against(baller.v, kamacho.v) && band() == TO "Kamacho (1/4)"); script(); ticks(100); check("deux fois RB, une image par ligne", (lower(), g_said_hold) && icon("rb") > 0 && icon("rb2") > 0 && icon("rb2") < icon("rb") - 30 && icon("lb") == -1);
+    next_car(); check("RB : la suivante", against(baller.v, retro.v) && band() == TO "'88 Comet (2/4)"); next_car(); next_car(); check("RB : la derniere", against(baller.v, comet.v) && band() == TO "Comet S2 (4/4)");
+    scan(carbo.v); check("fiche suivante : dessinee tout de suite, le choix est garde", against(carbo.v, comet.v)); ticks(60); next_car(); check("RB : revient au debut", band() == TO "Baller ST-D (1/4)" && against(carbo.v, baller.v));
+    other_list(); check("RB maintenu : non, la fiche du jeu", against(carbo.v, carbo.v) && band().empty() && lower() == "Comparer : non" && command()); scan(comet.v); ticks(60); check("reste sur non", against(comet.v, comet.v)); other_list(); check("RB : de nouveau, sans la liste vide de mes voitures", lower() == "Vues r\xC3\xA9" "cemment" && band() != "");
+    // the player's cars, read again after a minute at the latest: here by another program run
+}
+static void own_cars() {
+    const CarModel &comet = named("Comet S2"), &carbo = named("Carbonizzare"), &kamacho = named("Kamacho"), &penumbra = named("'97 Penumbra FF"), &baller = named("Baller ST-D");
+    g_top = 0; g_card = 1200; script(); command(); garage({"'97 Penumbra FF", "Kamacho", "Carbonizzare"}); g_classes = {{comet.model, 6}, {carbo.model, 6}, {kamacho.model, 9}, {penumbra.model, 5}}; g_driving = kamacho.model; ticks(1200); g_driving = 0;
+    Laid text = laid(1200, 2912, 0x0968799F); refresh(text); scan(comet.v); ticks(400);
+    check("mes voitures : la derniere conduite d'abord, sans doublon", against(comet.v, kamacho.v) && band() == TO "Kamacho (1/3)" && lower() == "Mes voitures" && command() && g_drawn == 2);
+    next_car(); check("puis la meme categorie", against(comet.v, carbo.v) && band() == TO "Carbonizzare (2/3)"); next_car(); check("puis les mieux notees", against(comet.v, penumbra.v) && band() == TO "'97 Penumbra FF (3/3)");
+    { std::vector<u8*> old = g_bars; for (u8*& b : g_bars) { u8* n = obj(0x38); memcpy(n, b, 0x38); b = n; } link(g_car_panel); next_car(); check("les barres ont bouge en memoire : la comparaison suit", against(comet.v, kamacho.v) && lroundf(at<float>(old[0], 0x1C) * 10) == penumbra.v[0]); }
+    scan(kamacho.v); ticks(60); check("ma voiture : pas comparee a elle-meme", band() == TO "Carbonizzare (1/2)" && against(kamacho.v, carbo.v));
+    const int tuned[5] = {80, 84, 75, 36, 35}; scan(tuned); ticks(60); check("voiture avec pieces : comparee quand meme", band() == TO "Kamacho (1/3)" && against(tuned, kamacho.v)); scan(baller.v); ticks(60); other_list(); check("RB : vues recemment", lower() == "Vues r\xC3\xA9" "cemment" && band() == TO "voiture modifi\xC3\xA9" "e (1/3)" && against(baller.v, tuned)); other_list(); other_list(); check("RB : non, puis mes voitures", lower() == "Mes voitures");
+    { script(); ticks(260); const int y = icon("rb"); text.top(1000); script(); ticks(260); check("les lignes suivent le haut de la fiche", y > 0 && abs(y - icon("rb") - 83) <= 2 && command()); }
+    { for (size_t i = 4; i < text.o.size(); i++) *(u64*)text.o[i] += 8; script(); ticks(300); check("autre sorte de fiche que celle des armes : trouvee par sa taille", command() && band() != ""); }
+    // the workshop: other order, its own differences
+    { g_bars.clear(); for (int i = 0; i < 5; i++) { u8* b = obj(0x38, 0x1400002000ULL); at<int>(b, 0x2C) = -1; at<u32>(b, 8) = CAR_LABEL[i]; notify(b + 8); for (int f : {0x18, 0x14, 0x1C, 0x20, 0x10}) { at<float>(b, f) = f == 0x18 ? 10.f : f == 0x14 ? 0 : comet.v[i] / 10.f; notify(b + f); } at<float>(b, 0xC) = 0; notify(b + 0xC); g_bars.push_back(b); link(g_car_panel); } notify(g_car_panel + 0xE8); ticks(300); check("atelier : laisse au jeu", against(comet.v, comet.v) && !command()); }
+    // weapons still work, before and after a car
+    const Ratings p1 = {{42, 52, 84, 44}}; g_own = {{P2, {{PB, {}}, {PC, {{PB, {}}}}, {PD, {}}, {OFF_PART, {}, false}, {AMMO, {}}}, true, 0x1D2757A5}}; new_shop(); card(P1, p1); ticks(60); check("les armes marchent apres une voiture", is(0, 60, 42, 1, 0) && band() == TO "Duke 1922" && command());
+    at<u8>(g_shop, 8) = 1; scan(comet.v); ticks(300); check("une voiture apres les armes", against(comet.v, kamacho.v) && command() && band() == TO "Kamacho (1/3)"); g_french = false; text.show(false); ticks(400); text.show(true); scan(comet.v); ticks(400); check("anglais", band() == "Compared to: Kamacho (1/3)" && lower() == "My cars");
+    const CarModel& retro = named("'88 Comet"); int more[5]; for (int i = 0; i < 5; i++) more[i] = retro.v[i] + 3; g_classes[retro.model] = 5; g_focus = retro.model; ticks(100); text.show(false); ticks(400); text.show(true); scan(more); ticks(400); next_car();
+    check("voiture modifiee : ma voiture de la meme categorie avant les mieux notees", band() == "Compared to: '97 Penumbra FF (2/3)" && against(more, penumbra.v));
+}
+
+static void aimed() {  // a car of the street: known to the game before it is aimed at, so that its card has the ratings
+    const CarModel &comet = named("Comet S2"), &kamacho = named("Kamacho"); auto known = [](u64 k) { return std::count(g_known.begin(), g_known.end(), k) == 1; };
+    g_top = 0; g_card = 1200; script(); command(); garage({"Kamacho"}); ticks(300); check("rien de regarde : rien d'ajoute", !g_set);
+    g_focus = 0x1234; ticks(200); check("personne, ou modele inconnu : pas ajoute", !g_set);
+    g_which = 20; g_focus = comet.model; g_driving = kamacho.model; ticks(200); check("au volant : pas ajoute", !g_set); g_driving = 0;
+    ticks(100); check("voiture regardee a pied : ajoutee, une seule fois", known(20) && g_set == 1 && !command()); ticks(400); check("pas redemandee", g_set == 1);
+    Laid text = laid(1200, 2912, 0x0968799F); refresh(text); scan(comet.v); ticks(400); check("sa fiche : les barres du jeu, comparees a ma voiture", against(comet.v, kamacho.v) && band() == TO "Kamacho" && command() && g_drawn == 2); text.show(false); ticks(300);
+    g_known.push_back(21); g_which = 21; ticks(100); check("deja connue du jeu : laissee", g_set == 1);
+    for (u64 k = 30; k < 52; k++) { g_which = k; ticks(80); } check("les plus anciennes ajoutees ici sont retirees, pas celle du jeu", !known(20) && known(21) && !known(31) && known(32) && known(51) && g_known.size() == 21);
+    // with parts, the ratings no longer say which car it is: the car looked at does
+    const CarModel &bison = named("'95 Bison 900"), &baller = named("Baller ST-D"); const int tuned[5] = {41, 46, 28, 67, 30}; g_french = true;
+    auto show = [&](const int* v) { text.show(false); ticks(400); text.show(true); scan(v); ticks(400); }; auto log = [] { std::string t; if (FILE* f = fopen(g_logfile.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f); } const size_t a = t.rfind("cars: card \""); return a == std::string::npos ? std::string() : t.substr(a + 12, t.find('"', a + 12) - a - 12); };
+    g_which = 60; g_focus = bison.model; ticks(100); show(tuned); check("voiture modifiee : reconnue par la voiture regardee", log() == "'95 Bison 900, with parts");
+    show(baller.v); check("les notes d'origine disent toujours le modele", log() == "Baller ST-D"); for (int i = 0; i < 3 && lower() != "Vues r\xC3\xA9" "cemment"; i++) other_list(); check("vues recemment : son nom, modifiee", band().find(TO "'95 Bison 900 (modifi\xC3\xA9" "e) (1/") == 0 && against(baller.v, tuned));
+    g_focus = comet.model; g_which = 61; ticks(100); show(tuned); check("notes trop loin du modele regarde : pas de nom", log() == "unknown");
+    g_focus = 0x1234; g_which = 62; ticks(100); show(tuned); check("modele hors de la table : pas de nom", log() == "unknown");
+    g_focus = bison.model; g_which = 63; ticks(100); g_focus = 0; text.show(false); ticks(1800); show(tuned); check("regardee il y a trop longtemps : pas de nom", log() == "unknown");
+    g_driving = bison.model; show(tuned); check("au volant, rien d'autre de regarde : la voiture conduite", log() == "'95 Bison 900, with parts"); g_focus = kamacho.model; g_which = 64; ticks(100); show(tuned); check("au volant, une autre regardee : pas de nom", log() == "unknown"); g_driving = 0;
+}
+
 int main(int c, char** v) {  // third argument, "fiche": only the lines that follow the card
     // A pad of our own: the one plugged into this PC must not press anything during the checks.
     HMODULE pad = c > 2 ? LoadLibraryA(v[2]) : 0; volatile LONG* buttons = pad ? (volatile LONG*)GetProcAddress(pad, "g_buttons") : 0; check("fausse manette", buttons != 0); if (!buttons) return 1;
     char full[MAX_PATH]; GetFullPathNameA(v[1], MAX_PATH, full, 0); std::string dir = full; dir = dir.substr(0, dir.find_last_of("\\/") + 1); g_logfile = dir + "weapon_compare.log"; DeleteFileA((dir + "WeaponCompare.ini").c_str());
+    if (c > 3 && !strcmp(v[3], "sans")) WritePrivateProfileStringA("WeaponCompare", "cars", "0", (dir + "WeaponCompare.ini").c_str());
     HMODULE m = LoadLibraryA(v[1]); auto init = (vise_plugin_entry_fn)GetProcAddress(m, "vise_plugin_init"); check("module charge", m && init); if (!init) return 1;
     vise_host_api_v1 h = {}; h.size = sizeof h; h.abi_major = 1; h.abi_minor = 10; h.register_tick = reg_tick; h.unregister_tick = unreg; h.register_hook = reg_hook; h.unregister_hook = unreg; h.invoke_native = invoke; h.register_hud = reg_hud; h.unregister_hud = unreg; h.register_key = reg_key; h.unregister_key = unreg; h.subscribe_event = sub; h.unsubscribe_event = unreg; h.emit_event = emit;
     const bool known = !getenv("SANS_NOMS"); g_follows = known; game_code(known); game_shelves(known); h.target_image = image;  // SANS_NOMS=1: a game whose function is not the one expected
     vise_plugin_info_v1 info = {}; check("VISE accepte", init(&h, &info) == VISE_OK && g_tick); ticks(1200); check("accroches posees apres un refus", h_effects && h_notify); if (!h_notify) return 1;
 
+    if (c > 3 && strcmp(v[3], "fiche")) { if (!strcmp(v[3], "miennes")) own_cars(); else if (!strcmp(v[3], "visee")) aimed(); else cars(strcmp(v[3], "sans") != 0); check("rien de perdu en route, aucune commande retenue", !g_lost && !g_wrong && g_kept.empty()); std::string log; if (FILE* f = fopen(g_logfile.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) log.append(b, n); fclose(f); } check("journal : aucune erreur", log.find("error") == std::string::npos); printf("%d controles, %d echec(s)\n", done, bad); return bad != 0; }
     const Ratings p1 = {{42, 52, 84, 44}}, r1 = {{70, 60, 40, 80}}, p2_stock = {{55, 48, 80, 46}}, p2_mine = {{60, 54, 75, 46}};
     // carried: a rifle first, then the pistol with B and C, its default part, a part in the bag but not on it; C holds B again (counted once)
     // around it, as in the game: something that is no weapon, and the same type put aside; the pistol itself is in none of the usual hands
     g_own = {{0x999, {}}, {P3, {}, true, 0xB0D77466}, {P2, {{PB, {}}, {PC, {{PB, {}}}}, {PD, {}}, {OFF_PART, {}, false}, {AMMO, {}}}, true, 0x1D2757A5}};
     new_shop(); card(P1, p1); ticks(40);
     check("fiche suivie : accroche posee, ou refusee sans gener le reste", (h_text != 0) == known);
-    if (c > 3) { if (known) following(p1); check("rien de perdu en route", !g_lost && !g_wrong); printf("%d controles, %d echec(s)\n", done, bad); return bad != 0; }
+    if (c > 3) { if (known) following(p1); check("rien de perdu en route, aucune commande retenue", !g_lost && !g_wrong && g_kept.empty()); printf("%d controles, %d echec(s)\n", done, bad); return bad != 0; }
     check("premiere fiche : degats en rouge", is(0, 60, 42, 1, 0)); check("precision en rouge", is(1, 54, 52, 1, 0)); check("maniabilite en bleu avec la fleche", is(2, 75, 84, 2, 1)); check("portee en rouge", is(3, 46, 44, 1, 0));
     check("arme comparee ecrite", band() == "Compar\xC3\xA9 \xC3\xA0 : Duke 1922");
     notify(g_shop + 0xB4); ticks(40); check("commande affichee, L3 laisse au jeu", command() && g_drawn == 2 && l3_kept());

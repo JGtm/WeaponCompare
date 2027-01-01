@@ -1,12 +1,12 @@
 --!nonstrict
--- Weapon Compare: draws the game's own pictures of LB, RB and L3 at the end of the commands shown by
+-- Weapon & Vehicle Compare: draws the game's own pictures of LB, RB and L3 at the end of the commands shown by
 -- plugins\weapon_compare.asi. VISE reads the pictures from the game. Without this script the plugin draws plain ones.
 
 local HEIGHT = 30.5 -- of a round button, for a screen of 1080 lines (as in the pause menu)
 local NAMES = { lb = "btn_lb", rb = "btn_rb", l3 = "btn_l3" }
 
 local icons: any = nil -- lb, rb, l3: { u1, v1, u2, v2, width / height, height against a round button }
-local shown = { x = 0, lb = -1, rb = -1, l3 = -1, size = 0, at = -1 }
+local shown: any = { x = 0, lb = -1, rb = -1, rb2 = -1, l3 = -1, size = 0, at = -1 }
 local wait, beat = 0, 0
 
 local function number_of(p: any, name: string): number
@@ -19,6 +19,7 @@ vise.events.on("weapon_compare:command", function(p) -- thousandths of the scree
     for k in NAMES do
         shown[k] = number_of(p, k) / 1000
     end
+    shown.rb2 = number_of(p, "rb2") / 1000 -- RB on both lines: the card of a car
 end)
 
 local function look()
@@ -56,12 +57,15 @@ end)
 vise.ui.on_hud(function()
     if icons == nil or vise.time.clock() - shown.at > 0.5 then return end
     local w, h = vise.ui.viewport_size()
-    for k, i in icons do
-        local y = shown[k]
+    local function draw(i: any, y: number)
         if y >= 0 and shown.size > 0 then
             local ih = h * shown.size * HEIGHT * i[6]
             local iw = ih * i[5]
             vise.ui.draw_game_atlas(math.floor(w * shown.x - iw + 0.5), math.floor(h * y - ih / 2 + 0.5), iw, ih, i[1], i[2], i[3], i[4], 1, 1, 1, 1)
         end
     end
+    for k, i in icons do
+        draw(i, shown[k])
+    end
+    draw(icons.rb, shown.rb2)
 end)

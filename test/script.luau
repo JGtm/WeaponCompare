@@ -22,5 +22,6 @@ for _, d in drawn do assert(math.abs(d.x + d.w - 1885) < 2, "right end"); assert
 tell({ x = 982, lb = -1, rb = 550, l3 = -1, size = 0.8333 }); assert(frame() == 1 and drawn[1].u == 0.2, "only RB")
 assert(math.abs(drawn[1].h - 1200 * 0.0254 * 0.9) < 0.2, "the size of the game's")
 assert(e.l3 == 0, "no L3 in this atlas: said, and the others still shown"); tell({ x = 982, lb = -1, rb = -1, l3 = 550, size = 0.8333 }); assert(frame() == 0, "L3 missing: nothing here")
+tell({ x = 982, lb = -1, rb = 510, rb2 = 550, l3 = -1, size = 0.8333 }); assert(frame() == 2 and drawn[1].u == 0.2 and drawn[2].u == 0.2 and math.abs(drawn[1].y - drawn[2].y) > 40, "a car: RB on both lines"); tell({ x = 982, lb = -1, rb = 550, l3 = -1, size = 0.8333 }); assert(frame() == 1, "rb2 not said: one")
 step(1); assert(frame() == 0, "no news: stops by itself")
 print("script : OK")

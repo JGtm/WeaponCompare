@@ -1,4 +1,4 @@
-// Weapon Compare: in a gun shop, the card of the game shows how the weapon compares with the one you carry (GTA VI 1.0.2.1, VISE plugin).
+// Weapon & Vehicle Compare: in a gun shop (cars: see cars.h), the card of the game shows how the weapon compares with the one you carry (GTA VI 1.0.2.1, VISE plugin).
 //
 // The card already knows how to draw a difference: the shop uses it when a part is tried on. This plugin fills the same fields when the
 // game leaves them empty. Two functions are hooked through VISE, both reached by the script of the shop:
@@ -386,9 +386,10 @@ static void on_notify(u64 p) {
     if (g_armed && g_panel && !g_shop) look_for_shop(p);
 }
 static void guarded_notify(u64 p) { __try { on_notify(p); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; g_card.complete = g_card.applied = false; if (n++ < 5) say("error while reading a field"); } }
+static void car_field(u64 p);  // cars.h
 static u64 my_changed(void* registry, u64 field, const u32* what, u32 phase) {
     if (!g_inside && phase == 2 && field && *what == FIELD && (!g_script || g_script == GetCurrentThreadId())) {
-        TryLock l; if (l.ok) { g_registry = registry; guarded_notify(field); g_registry = 0; }
+        TryLock l; if (l.ok) { g_registry = registry; guarded_notify(field); car_field(field); g_registry = 0; }
     }
     return g_changed(registry, field, what, phase);
 }
@@ -399,6 +400,7 @@ static u64 my_effects(u32 item, u64 out, u32 flags) {
 
 // ---- the two lines and their buttons ----
 #include "prompt.h"
+static void note_car_text(u64 text);  // cars.h
 #include "follow.h"
 static const char* g_from = "";  // who saw the button, for the log
 static void buttons_down(bool out[COMMANDS]) {
@@ -420,8 +422,9 @@ static void set_lines(const Line (&l)[COMMANDS]) {
 }
 static void tell_script() {  // when it changes, and five times a second while something shows: the script stops by itself without news
     static std::string was; static ULONGLONG at = 0; const ULONGLONG now = GetTickCount64(); const vise_host_api_v1* h = g_host; if (!h || !h->emit_event) return;
-    double y[PICTURES] = {-1, -1, -1}; const Screen s = screen(); if (game_pictures()) for (int k = 0; k < COMMANDS; k++) if (g_line[k].button) y[picture_of(k)] = 1000 * line_y(k, s) / s.h;
-    char t[128]; snprintf(t, sizeof t, "{\"x\":%d,\"lb\":%.2f,\"rb\":%.2f,\"l3\":%.2f,\"size\":%.3f}", g_x, y[0], y[1], y[2], 1000 * s.unit / s.h); if (was == t && ((y[0] < 0 && y[1] < 0 && y[2] < 0) || now - at < 200)) return;
+    double y[PICTURES] = {-1, -1, -1}, second = -1;  // second: RB again, for the other line of a car
+    const Screen s = screen(); if (game_pictures()) for (int k = 0; k < COMMANDS; k++) if (g_line[k].button) (g_in_car && k == WEAPON ? second : y[picture_of(k)]) = 1000 * line_y(k, s) / s.h;
+    char t[160]; snprintf(t, sizeof t, "{\"x\":%d,\"lb\":%.2f,\"rb\":%.2f,\"rb2\":%.2f,\"l3\":%.2f,\"size\":%.3f}", g_x, y[0], y[1], second, y[2], 1000 * s.unit / s.h); if (was == t && ((y[0] < 0 && y[1] < 0 && y[2] < 0 && second < 0) || now - at < 200)) return;
     was = t; at = now; h->emit_event(h->ctx, view(COMMAND), view(t), VISE_EVENT_EMIT_DEFERRED);
 }
 static void hide_commands() { Line none[COMMANDS]; set_lines(none); tell_script(); }
@@ -431,6 +434,8 @@ static void show_command(bool keyboard) {
     if (compared(g_card, &now, &ref)) { const auto r = rivals(g_card); const int i = chosen(g_card, r); l[WEAPON] = {against_text(g_info[r[i]->weapon].name, i + 1, (int)r.size(), g_french), r.size() > 1}; }
     InterlockedExchange(&g_pad, keyboard ? KEYBOARD : sony ? PLAYSTATION : XBOX); InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + 500); set_lines(l); tell_script();
 }
+
+#include "cars.h"
 
 static void hook_natives() {
     static ULONGLONG next = 0; static int tries = 0; const vise_host_api_v1* h = g_host; ULONGLONG now = GetTickCount64(); if (g_hooked || g_gave_up || !h || now < next) return; next = now + 1000; tries++;
@@ -487,7 +492,7 @@ static void tick() {
     show_command(keyboard);
 }
 static void safe_tick() { __try { tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; g_armed = false; g_card.complete = g_card.applied = false; g_panel = g_shop = g_root = 0; g_wheel = false; if (n++ < 5) say("error in the tick"); } }
-static void VISE_CALL on_tick(void*, double) { Lock l; Inside in; safe_tick(); }
+static void VISE_CALL on_tick(void*, double) { Lock l; Inside in; if (!safe_cars_tick()) safe_tick(); }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
     if (r == DLL_PROCESS_ATTACH) {
@@ -496,13 +501,14 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         HMODULE self; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, g_dir, &self);  // the game can still be in our hook: never unloaded
         snprintf(g_log, sizeof g_log, "%sweapon_compare.log", g_dir); snprintf(g_ini, sizeof g_ini, "%sWeaponCompare.ini", g_dir);
         remove(g_log); const UINT m = GetPrivateProfileIntA("WeaponCompare", "mode", 1, g_ini); g_mode = m >= 1 && m <= MODES ? (Mode)(m - 1) : WITH_PARTS; prompt_settings(g_ini);
-        say("Weapon Compare 0.7.2 loaded, mode %d", g_mode + 1);
+        g_cars_on = GetPrivateProfileIntA("WeaponCompare", "cars", 1, g_ini) != 0; { const UINT k = GetPrivateProfileIntA("WeaponCompare", "cars_list", 1, g_ini); g_car_list = k >= 1 && k <= CAR_LISTS ? (CarList)(k - 1) : MINE; }
+        say("Weapon & Vehicle Compare 0.9.1 loaded, mode %d", g_mode + 1);
     }
     return TRUE;
 }
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!host || !info) return VISE_ERR_INVALID_ARG;
-    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Weapon Compare"), view("0.7.2"), view("JGtm")};
+    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Weapon & Vehicle Compare"), view("0.9.1"), view("JGtm")};
     if (host->abi_major != VISE_ABI_MAJOR || host->abi_minor < 6 || host->size < HOST_NEEDS) { say("off: this VISE is too old (interface %d.%d, 1.6 needed)", host->abi_major, host->abi_minor); return VISE_OK; }
     g_host = host; if (host->register_tick(host->ctx, on_tick, 0, &g_tick) != VISE_OK) { say("off: VISE refused the tick"); g_host = 0; return VISE_OK; }
     if (host->register_hud(host->ctx, on_hud, 0, &g_hud) != VISE_OK) say("the command will not show: VISE refused the drawing");

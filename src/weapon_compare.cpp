@@ -502,13 +502,13 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         snprintf(g_log, sizeof g_log, "%sweapon_compare.log", g_dir); snprintf(g_ini, sizeof g_ini, "%sWeaponCompare.ini", g_dir);
         remove(g_log); const UINT m = GetPrivateProfileIntA("WeaponCompare", "mode", 1, g_ini); g_mode = m >= 1 && m <= MODES ? (Mode)(m - 1) : WITH_PARTS; prompt_settings(g_ini);
         g_cars_on = GetPrivateProfileIntA("WeaponCompare", "cars", 1, g_ini) != 0; { const UINT k = GetPrivateProfileIntA("WeaponCompare", "cars_list", 1, g_ini); g_car_list = k >= 1 && k <= CAR_LISTS ? (CarList)(k - 1) : MINE; }
-        say("Weapon & Vehicle Compare 0.9.1 loaded, mode %d", g_mode + 1);
+        say("Weapon & Vehicle Compare 0.9.2 loaded, mode %d", g_mode + 1);
     }
     return TRUE;
 }
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (!host || !info) return VISE_ERR_INVALID_ARG;
-    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Weapon & Vehicle Compare"), view("0.9.1"), view("JGtm")};
+    *info = {sizeof *info, host->abi_major, (uint16_t)std::min<int>(host->abi_minor, VISE_ABI_MINOR), view("Weapon & Vehicle Compare"), view("0.9.2"), view("JGtm")};
     if (host->abi_major != VISE_ABI_MAJOR || host->abi_minor < 6 || host->size < HOST_NEEDS) { say("off: this VISE is too old (interface %d.%d, 1.6 needed)", host->abi_major, host->abi_minor); return VISE_OK; }
     g_host = host; if (host->register_tick(host->ctx, on_tick, 0, &g_tick) != VISE_OK) { say("off: VISE refused the tick"); g_host = 0; return VISE_OK; }
     if (host->register_hud(host->ctx, on_hud, 0, &g_hud) != VISE_OK) say("the command will not show: VISE refused the drawing");

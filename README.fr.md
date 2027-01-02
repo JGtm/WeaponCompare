@@ -64,7 +64,7 @@ la fiche dit laquelle : « Comparé à : Duke 1922 (1/3) ».
 
 - **Essayé en jeu** avec Lucia, à la manette et avec le jeu en français, à l'armurerie et dans la roue. **Pas encore essayé en jeu :** les touches Tab, Q et G, et une manette
   PlayStation. Les retours sur ces points aident le plus.
-- **Voitures, essayé en jeu** à la manette : une voiture de la rue comparée aux voitures possédées, puis à une voiture vue juste avant. **Pas encore essayé en jeu :** la touche Q et une manette PlayStation.
+- **Voitures, essayé en jeu** à la manette : une voiture de la rue comparée aux voitures possédées, puis à une voiture vue juste avant. Joué dans Tequila 1.1.0, et dans CNF avec la version 0.9.1. **Pas encore essayé en jeu :** la touche Q et une manette PlayStation.
 - Le jeu ne montre les notes que des voitures qu'il connaît. Le mod ajoute donc à cette liste la voiture regardée à pied, avec la fonction du jeu, et n'y garde que ses 20 derniers ajouts.
   Aucun autre effet n'a été remarqué jusqu'ici ; l'essai a été court.
 - Les lignes sont en français quand le jeu est en français, et en anglais dans toutes les autres langues.
@@ -74,10 +74,10 @@ la fiche dit laquelle : « Comparé à : Duke 1922 (1/3) ».
 
 ## Installation
 
-Il faut GTA VI 1.0.2.1 avec VODKA ou Tequila, et [VISE](https://github.com/letilav0/VISE) (la comparaison des voitures a été jouée dans Tequila 1.1.0, avec VISE 1.2.1).
+Il faut GTA VI 1.0.2.1 avec VODKA, Tequila ou CNF, et [VISE](https://github.com/letilav0/VISE) (la comparaison des voitures a été jouée dans Tequila 1.1.0 et dans CNF, avec VISE 1.2.1).
 
 Télécharger le zip dans les [versions publiées](https://github.com/JGtm/WeaponCompare/releases). Jeu fermé, copier ses dossiers `plugins` et `scripts` à côté de
-`vodka.exe` ou de `tequila.exe`. Le script montre les images des boutons du jeu ; sans lui, le mod dessine des boutons simples.
+`vodka.exe`, de `tequila.exe` ou de `cnf.exe` (dans CNF, c'est le dossier `bin`). Le script montre les images des boutons du jeu ; sans lui, le mod dessine des boutons simples.
 
 Pour le retirer, supprimer `weapon_compare.asi`, `weapon_compare.log` et `WeaponCompare.ini` du dossier `plugins`, et `weapon_compare.luau` du dossier `scripts`.
 

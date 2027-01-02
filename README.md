@@ -64,7 +64,7 @@ says which one: "Compared to: Duke 1922 (1/3)".
 
 - **Tried in game** with Lucia, a controller and the game in French, at the gun shop and in the wheel. **Not tried in game yet:** the keys Tab, Q and G, and a PlayStation
   controller. Your reports on these help the most.
-- **Cars, tried in game** with a controller: a car of the street compared with cars of your own, then with one looked at just before. **Not tried in game yet:** the key Q and a PlayStation controller.
+- **Cars, tried in game** with a controller: a car of the street compared with cars of your own, then with one looked at just before. Played in Tequila 1.1.0, and in CNF with version 0.9.1. **Not tried in game yet:** the key Q and a PlayStation controller.
 - The game only shows the ratings of the cars it knows. So the mod adds the car you look at on foot to that list, with the game's own function, and keeps only its last 20 additions there.
   No other effect was noticed so far; the test was short.
 - The lines are in French when the game is in French, and in English in all other languages.
@@ -74,10 +74,10 @@ says which one: "Compared to: Duke 1922 (1/3)".
 
 ## Install
 
-Needs GTA VI 1.0.2.1 with VODKA or Tequila, and [VISE](https://github.com/letilav0/VISE) (the comparison of cars was played in Tequila 1.1.0, with VISE 1.2.1).
+Needs GTA VI 1.0.2.1 with VODKA, Tequila or CNF, and [VISE](https://github.com/letilav0/VISE) (the comparison of cars was played in Tequila 1.1.0 and in CNF, with VISE 1.2.1).
 
 Download the zip from the [releases](https://github.com/JGtm/WeaponCompare/releases). With the game closed, copy its `plugins` and `scripts` folders
-next to `vodka.exe` or `tequila.exe`. The script shows the game's own pictures of the buttons; without it, the mod draws plain ones.
+next to `vodka.exe`, `tequila.exe` or `cnf.exe` (in CNF, that is the `bin` folder). The script shows the game's own pictures of the buttons; without it, the mod draws plain ones.
 
 To remove it, delete `weapon_compare.asi`, `weapon_compare.log` and `WeaponCompare.ini` from the `plugins` folder, and `weapon_compare.luau` from the
 `scripts` folder.

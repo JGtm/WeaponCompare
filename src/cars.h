@@ -159,16 +159,42 @@ static void watch_driven(ULONGLONG now) {
 // is added to it, with the native the game's own script uses, before it is aimed at: its card then has the page of the ratings (R3), as for the player's cars.
 // Only the last cars added here stay: the older ones are taken out again.
 static const u64 N_PLAYER = 0x26A8372BB81C7A4FULL, N_FOCUS = 0xB845C964C7984C2EULL, N_KNOWN = 0xD77E69A98E3441C5ULL, N_SET_KNOWN = 0xB75562FC1AFDD722ULL; static const size_t KNOWN_MOST = 20;
+// The game asks whether it knows a car once, when it makes the card, and never again for that card: added a moment too late, the car has no page of the
+// ratings until it is looked at again (01/01/2027). So its question is hooked as well: on foot, the car is added just before the answer.
+struct Call { u64* args; u64* result; int count; };  // what the game hands to the function of a native
+typedef void (*Native)(Call*);
+static const u64 R_KNOWN = 0x44FF800, A_SET_KNOWN = 0x4506440, A_IS_VEHICLE = 0x3C0D8E0, N_IS_VEHICLE = 0xA03313B33C26950BULL;
+static const u8 S_KNOWN[14] = {0x56, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78, 0x5C};
+static Native g_ask_known = 0; static volatile LONG g_on_foot = 0; static SRWLOCK g_late_lock = SRWLOCK_INIT; static std::vector<std::pair<u64, u64>> g_late;  // the cars added in the hook, for the tick
+static bool add_asked(const u64* a) {  // thread of the scripts
+    u64 out[4] = {}, car[4] = {a[1], a[2]}, set[4] = {a[0], a[1], a[2], 1}; Call is = {car, out, 2}, add = {set, out, 4};
+    ((Native)(g_image + A_IS_VEHICLE))(&is); if (!(out[0] & 0xFF)) return false; ((Native)(g_image + A_SET_KNOWN))(&add); return true;
+}
+static void my_ask_known(Call* c) {
+    g_ask_known(c); if (g_inside || !g_on_foot || !g_cars_on || !c || !c->args || !c->result || (*c->result & 0xFF) || !(c->args[1] || c->args[2])) return;
+    const std::pair<u64, u64> car = {c->args[1], c->args[2]}; if (!add_asked(c->args)) return; g_ask_known(c);
+    AcquireSRWLockExclusive(&g_late_lock); if (g_late.size() < 64) g_late.push_back(car); ReleaseSRWLockExclusive(&g_late_lock);
+}
+static void hook_known() {  // after the others. Not possible: the cars are still added when they are looked at
+    static int state = 0, tries = 0; static ULONGLONG next = 0; const vise_host_api_v1* h = g_host; const ULONGLONG now = GetTickCount64(); if (state || !h || !g_follow || now < next) return; if (!next) { next = now + 200; return; } next = now + 1000;
+    u64 a = 0, b = 0, c = 0; if (!g_image || !get(g_image + R_KNOWN + 0x6F, &a) || a != N_KNOWN || !get(g_image + A_SET_KNOWN + 0x70, &b) || b != N_SET_KNOWN || !get(g_image + A_IS_VEHICLE + 0x50, &c) || c != N_IS_VEHICLE) { state = -1; say("cars: the question of the card is not followed: not the game expected"); return; }
+    static vise_handle_t hook = {0, 0}; vise_hook_desc_v1 d = {}; d.size = sizeof d; d.target_rva = R_KNOWN; d.detour = (void*)my_ask_known; d.original = (void**)&g_ask_known; d.expected = S_KNOWN; d.expected_len = sizeof S_KNOWN;
+    const vise_status_t r = h->register_hook(h->ctx, &d, &hook); if (r == VISE_ERR_UNAVAILABLE && ++tries < 30) return; state = r == VISE_OK ? 1 : -1; say("cars: the question of the card is %s: %s", state > 0 ? "followed" : "not followed", vise_status_name(r));
+}
 static void know_car(ULONGLONG now) {
     static std::vector<std::pair<u64, u64>> added; static u64 done[2] = {}, looked[2] = {}; static ULONGLONG at = 0; static int told = 0; if (now - at < 30) return; at = now;
-    u64 player[2] = {}, ped[2] = {}, car[2] = {}, focus[32] = {}, m[2] = {}; if (!native(N_PLAYER, {}, player) || !yes(N_FOCUS, {player[0], (u64)focus}) || !(focus[0] || focus[1])) return;
+    u64 player[2] = {}, ped[2] = {}, car[2] = {}, focus[32] = {}, m[2] = {}; const bool foot = native(N_PED, {}, ped) && ped[0] && native(N_USING, {ped[0], ped[1], 0}, car) && !car[0] && !car[1]; InterlockedExchange(&g_on_foot, foot);
+    if (!native(N_PLAYER, {}, player)) return; auto keep = [&](u64 a, u64 b) { added.push_back({a, b}); if (added.size() > KNOWN_MOST) { native(N_SET_KNOWN, {player[0], added[0].first, added[0].second, 0}); added.erase(added.begin()); } };
+    std::vector<std::pair<u64, u64>> late; AcquireSRWLockExclusive(&g_late_lock); late.swap(g_late); ReleaseSRWLockExclusive(&g_late_lock);
+    for (auto& l : late) { const CarModel* x = native(N_MODEL, {l.first, l.second}, m) ? model_of(m[0]) : 0; if (told++ < 200) say("cars: card made for %s, added just before", x ? x->name : "a car out of the table"); keep(l.first, l.second); }
+    if (!yes(N_FOCUS, {player[0], (u64)focus}) || !(focus[0] || focus[1])) return;
     if (focus[0] != looked[0] || focus[1] != looked[1]) { looked[0] = focus[0]; looked[1] = focus[1]; g_looked = native(N_MODEL, {focus[0], focus[1]}, m) ? model_of(m[0]) : 0; } g_looked_at = now;
     if (focus[0] == done[0] && focus[1] == done[1]) return;
-    if (!native(N_PED, {}, ped) || !native(N_USING, {ped[0], ped[1], 0}, car) || car[0] || car[1]) return;  // on foot only
+    if (!foot) return;  // on foot only
     done[0] = focus[0]; done[1] = focus[1]; const CarModel* x = g_looked; if (!x) return;
     const bool was = yes(N_KNOWN, {player[0], focus[0], focus[1]}); if (!was) native(N_SET_KNOWN, {player[0], focus[0], focus[1], 1}); const bool is = was || yes(N_KNOWN, {player[0], focus[0], focus[1]});
     if (told++ < 200) say("cars: looking at %s, %s", x->name, was ? "already known to the game" : is ? "now known to the game" : "NOT taken by the game"); if (was || !is) return;
-    added.push_back({focus[0], focus[1]}); if (added.size() > KNOWN_MOST) { native(N_SET_KNOWN, {player[0], added[0].first, added[0].second, 0}); added.erase(added.begin()); }
+    keep(focus[0], focus[1]);
 }
 // The model of a car with parts. Looked at within a second and a half; at the wheel of another car, which of the two the card shows is not known: no name.
 // Parts move a rating by some points (23 tenths seen on 01/01/2027): farther than 30, it is another car.
@@ -178,7 +204,7 @@ static const CarModel* built_from(const int v[5], ULONGLONG now) {
     if (x) for (int i = 0; i < 5; i++) if (abs(v[i] - x->v[i]) > 30) return 0; return x;
 }
 static bool cars_tick() {  // true: the card of a car is on screen, the weapons wait
-    static bool held = true, was = false; static ULONGLONG gone = 0, opened = 0, pressed = 0; CarCard& c = g_car; const ULONGLONG now = GetTickCount64(); if (!g_cars_on || !g_hooked) return false; watch_driven(now); know_car(now);
+    static bool held = true, was = false; static ULONGLONG gone = 0, opened = 0, pressed = 0; CarCard& c = g_car; const ULONGLONG now = GetTickCount64(); if (!g_cars_on || !g_hooked) return false; hook_known(); watch_driven(now); know_car(now);
     float top = 0; bool there = c.complete && car_shown(&top);
     if (c.complete && !there && g_follow < 0) there = now - c.at < 8000;  // not known: long enough to read it
     if (there) gone = 0; else if (was && c.complete) { if (!gone) gone = now; there = now - gone < 200; top = -1; }  // from one card to the next

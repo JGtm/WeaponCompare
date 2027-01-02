@@ -83,13 +83,19 @@ static bool command() { vise_draw_api_v1 d = {}; d.size = sizeof d; d.viewport_w
 static int g_refuse = 1; typedef u64 (*Refresh)(u64, u64); static Refresh h_text = 0; static bool g_follows = true; static int g_refreshed = 0; static u64 real_refresh(u64, u64 how) { g_refreshed++; return how + 7; }
 static vise_status_t VISE_CALL reg_tick(void*, vise_tick_fn f, void*, vise_handle_t* h) { g_tick = f; *h = {1, 1}; return VISE_OK; }
 static vise_status_t VISE_CALL unreg(void*, vise_handle_t) { return VISE_OK; }
+struct KnownCall { u64* args; u64* result; int count; }; typedef void (*Known)(KnownCall*); static Known h_known = 0; static void real_known(KnownCall* c);  // the game's question about a car, when it makes a card
 static vise_status_t VISE_CALL reg_hook(void*, const vise_hook_desc_v1* d, vise_handle_t* h) {
     if (g_refuse-- > 0) return VISE_ERR_UNAVAILABLE;
-    if (d->target_rva == 0x1517F60) { h_notify = (Changed)d->detour; *d->original = (void*)real_notify; } else if (d->target_rva == 0x3E9DE50) { h_effects = (Effects)d->detour; *d->original = (void*)real_effects; } else if (d->target_rva == 0xB85300 && g_follows && d->expected_len == 19 && d->expected[0] == 0x41) { h_text = (Refresh)d->detour; *d->original = (void*)real_refresh; } else return VISE_ERR_INVALID_ARG;
+    if (d->target_rva == 0x1517F60) { h_notify = (Changed)d->detour; *d->original = (void*)real_notify; } else if (d->target_rva == 0x3E9DE50) { h_effects = (Effects)d->detour; *d->original = (void*)real_effects; } else if (d->target_rva == 0xB85300 && g_follows && d->expected_len == 19 && d->expected[0] == 0x41) { h_text = (Refresh)d->detour; *d->original = (void*)real_refresh; } else if (d->target_rva == 0x44FF800 && d->expected_len == 14) { h_known = (Known)d->detour; *d->original = (void*)real_known; } else return VISE_ERR_INVALID_ARG;
     static u32 n = 2; *h = {++n, 1}; return VISE_OK;
 }
 static std::map<u32, int> g_kept;  // the actions kept from the game, and how many times
 static u64 g_focus = 0, g_which = 15; static std::vector<u64> g_known; static int g_set = 0; static u64 g_driving = 0; static std::map<u32, u64> g_kits; static std::map<u64, u32> g_classes;  // the car the player drives; the model of each kit; the class of each model
+static std::set<u64> g_animals; static int g_bad_known = 0;
+static void real_known(KnownCall* c) { if (c->count != 3 || c->args[0] != 3) g_bad_known++; *c->result = std::count(g_known.begin(), g_known.end(), c->args[1]); }
+static void real_set_known(KnownCall* c) { if (c->count != 4 || c->args[0] != 3 || c->args[3] != 1 || std::count(g_known.begin(), g_known.end(), c->args[1])) g_bad_known++; g_known.push_back(c->args[1]); }
+static void real_is_vehicle(KnownCall* c) { *c->result = !g_animals.count(c->args[0]); }
+static bool ask_known(u64 which) { u64 a[3] = {3, which, 16}, r = 0; KnownCall c = {a, &r, 3}; h_known(&c); return r != 0; }
 static vise_status_t VISE_CALL invoke(void*, u64 id, vise_native_ctx_v1* c) {
     c->return_count = 4; memset(c->returns, 0, sizeof c->returns); u64* a = c->args; u64& r = c->returns[0];
     switch (id) {
@@ -256,6 +262,10 @@ static void own_cars() {
     check("voiture modifiee : ma voiture de la meme categorie avant les mieux notees", band() == "Compared to: '97 Penumbra FF (2/3)" && against(more, penumbra.v));
 }
 
+static void game_known(bool right) {  // the three functions, where the plugin looks for them
+    auto put = [](u64 at, u64 hash_at, u64 hash, void* to) { u8* f = g_image_of() + at; f[0] = 0x48; f[1] = 0xB8; *(void**)(f + 2) = to; f[10] = 0xFF; f[11] = 0xE0; *(u64*)(f + hash_at) = hash; };
+    put(0x44FF800, 0x6F, 0xD77E69A98E3441C5ULL, (void*)real_known); put(0x4506440, 0x70, right ? 0xB75562FC1AFDD722ULL : 1, (void*)real_set_known); put(0x3C0D8E0, 0x50, 0xA03313B33C26950BULL, (void*)real_is_vehicle);
+}
 static void aimed() {  // a car of the street: known to the game before it is aimed at, so that its card has the ratings
     const CarModel &comet = named("Comet S2"), &kamacho = named("Kamacho"); auto known = [](u64 k) { return std::count(g_known.begin(), g_known.end(), k) == 1; };
     g_top = 0; g_card = 1200; script(); command(); garage({"Kamacho"}); ticks(300); check("rien de regarde : rien d'ajoute", !g_set);
@@ -265,6 +275,10 @@ static void aimed() {  // a car of the street: known to the game before it is ai
     Laid text = laid(1200, 2912, 0x0968799F); refresh(text); scan(comet.v); ticks(400); check("sa fiche : les barres du jeu, comparees a ma voiture", against(comet.v, kamacho.v) && band() == TO "Kamacho" && command() && g_drawn == 2); text.show(false); ticks(300);
     g_known.push_back(21); g_which = 21; ticks(100); check("deja connue du jeu : laissee", g_set == 1);
     for (u64 k = 30; k < 52; k++) { g_which = k; ticks(80); } check("les plus anciennes ajoutees ici sont retirees, pas celle du jeu", !known(20) && known(21) && !known(31) && known(32) && known(51) && g_known.size() == 21);
+    // the card made before the car is seen to be looked at: added when the game asks
+    { const bool hooked = h_known != 0; check("question du jeu suivie", hooked); if (hooked) { g_focus = 0; ticks(100); const size_t n = g_known.size(); check("fiche creee trop tot : connue des la premiere question", ask_known(70) && known(70)); ticks(100); check("et les ajoutees restent comptees", g_known.size() == n && !known(32));
+      check("deja connue : rien de plus", ask_known(70) && known(70)); g_animals.insert(71); check("un animal : reponse du jeu gardee", !ask_known(71) && !known(71)); g_driving = kamacho.model; ticks(100); check("au volant : reponse du jeu gardee", !ask_known(72) && !known(72)); g_driving = 0; ticks(100);
+      g_which = 73; g_focus = comet.model; check("la question, puis le regard", ask_known(73)); ticks(100); check("une seule fois dans la liste", known(73)); check("appels du jeu bien formes", !g_bad_known); } }
     // with parts, the ratings no longer say which car it is: the car looked at does
     const CarModel &bison = named("'95 Bison 900"), &baller = named("Baller ST-D"); const int tuned[5] = {41, 46, 28, 67, 30}; g_french = true;
     auto show = [&](const int* v) { text.show(false); ticks(400); text.show(true); scan(v); ticks(400); }; auto log = [] { std::string t; if (FILE* f = fopen(g_logfile.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f); } const size_t a = t.rfind("cars: card \""); return a == std::string::npos ? std::string() : t.substr(a + 12, t.find('"', a + 12) - a - 12); };
@@ -283,7 +297,7 @@ int main(int c, char** v) {  // third argument, "fiche": only the lines that fol
     if (c > 3 && !strcmp(v[3], "sans")) WritePrivateProfileStringA("WeaponCompare", "cars", "0", (dir + "WeaponCompare.ini").c_str());
     HMODULE m = LoadLibraryA(v[1]); auto init = (vise_plugin_entry_fn)GetProcAddress(m, "vise_plugin_init"); check("module charge", m && init); if (!init) return 1;
     vise_host_api_v1 h = {}; h.size = sizeof h; h.abi_major = 1; h.abi_minor = 10; h.register_tick = reg_tick; h.unregister_tick = unreg; h.register_hook = reg_hook; h.unregister_hook = unreg; h.invoke_native = invoke; h.register_hud = reg_hud; h.unregister_hud = unreg; h.register_key = reg_key; h.unregister_key = unreg; h.subscribe_event = sub; h.unsubscribe_event = unreg; h.emit_event = emit;
-    const bool known = !getenv("SANS_NOMS"); g_follows = known; game_code(known); game_shelves(known); h.target_image = image;  // SANS_NOMS=1: a game whose function is not the one expected
+    const bool known = !getenv("SANS_NOMS"); g_follows = known; game_code(known); game_shelves(known); game_known(known); h.target_image = image;  // SANS_NOMS=1: a game whose function is not the one expected
     vise_plugin_info_v1 info = {}; check("VISE accepte", init(&h, &info) == VISE_OK && g_tick); ticks(1200); check("accroches posees apres un refus", h_effects && h_notify); if (!h_notify) return 1;
 
     if (c > 3 && strcmp(v[3], "fiche")) { if (!strcmp(v[3], "miennes")) own_cars(); else if (!strcmp(v[3], "visee")) aimed(); else cars(strcmp(v[3], "sans") != 0); check("rien de perdu en route, aucune commande retenue", !g_lost && !g_wrong && g_kept.empty()); std::string log; if (FILE* f = fopen(g_logfile.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) log.append(b, n); fclose(f); } check("journal : aucune erreur", log.find("error") == std::string::npos); printf("%d controles, %d echec(s)\n", done, bad); return bad != 0; }
